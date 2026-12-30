@@ -13,6 +13,8 @@ Thanks for your interest. Segue is at an early stage, so opinions are as useful 
 
 Open an issue first for anything bigger than a small fix, so nobody duplicates work.
 
+Before you open a pull request, run `cargo fmt --check`, `cargo clippy --release --workspace --all-targets -- -D warnings` and `cargo test --release --workspace`.
+
 ## Rules
 
 - **Never add music** to the repository, an issue or a test. Tests use generated tones and drum loops.
