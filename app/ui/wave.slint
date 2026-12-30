@@ -1,0 +1,168 @@
+// The scrolling waveforms and the whole-track overview.
+
+import { DeckNow, Hands, Pad, Theme, Tile } from "theme.slint";
+import { Label } from "parts.slint";
+
+component Strip inherits Rectangle {
+    in property <[Tile]> tiles;
+    in property <length> offset;
+    in property <bool> played;
+    clip: true;
+    for tile in root.tiles: Image {
+        x: root.offset + tile.x;
+        y: 0;
+        width: tile.width;
+        height: root.height;
+        source: root.played ? tile.played : tile.ahead;
+        image-fit: fill;
+        image-rendering: pixelated;
+    }
+}
+
+// One deck's scrolling waveform. Deck 2's is upside down, so that the beats of
+// both decks meet in the middle.
+export component Lane inherits Rectangle {
+    in property <int> deck;
+    in property <bool> loaded;
+    in property <[Tile]> tiles;
+    in property <[Pad]> pads;
+    in property <DeckNow> now;
+    in property <bool> looping: root.now.loop-width > 0;
+    property <length> middle: floor(root.width / 2 / 1px) * 1px;
+    property <length> flags: 17 * Theme.scale * 1px;
+    property <length> beats: 9 * Theme.scale * 1px;
+    clip: true;
+
+    accessible-role: groupbox;
+    accessible-label: "Deck " + root.deck + " waveform. Click to move.";
+
+    if root.loaded && root.looping: Rectangle {
+        x: root.now.offset + root.now.loop-start;
+        width: root.now.loop-width;
+        y: root.deck == 1 ? root.flags : root.beats;
+        height: root.height - root.flags - root.beats;
+        border-radius: Theme.px(5);
+        background: Theme.deck(root.deck).with-alpha(0.2);
+        border-width: 1px;
+        border-color: Theme.deck(root.deck).with-alpha(0.55);
+    }
+    if root.loaded: Strip {
+        x: 0; y: 0;
+        width: root.middle;
+        height: root.height;
+        tiles: root.tiles;
+        offset: root.now.offset;
+        played: true;
+    }
+    if root.loaded: Strip {
+        x: root.middle; y: 0;
+        width: root.width - root.middle;
+        height: root.height;
+        tiles: root.tiles;
+        offset: root.now.offset - root.middle;
+    }
+    for pad[i] in root.pads: Rectangle {
+        property <length> at: root.now.offset + pad.x;
+        visible: root.loaded && pad.set && self.at > -30px && self.at < root.width + 30px;
+        x: self.at;
+        width: 0;
+        height: root.height;
+        Rectangle {
+            x: 0;
+            width: max(1.5px, 1.5px * Theme.scale);
+            y: root.deck == 1 ? Theme.px(2) : root.beats;
+            height: root.height - root.beats - Theme.px(2);
+            background: Theme.deck(root.deck);
+        }
+        Rectangle {
+            x: 0;
+            y: root.deck == 1 ? Theme.px(2) : root.height - Theme.px(2) - self.height;
+            width: Theme.px(15);
+            height: Theme.px(14);
+            border-top-right-radius: Theme.px(4);
+            border-bottom-right-radius: Theme.px(4);
+            background: Theme.deck(root.deck);
+            Text {
+                text: i + 1;
+                color: Theme.on-mint;
+                font-size: max(10px, 11px * Theme.scale);
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+    if !root.loaded: Label {
+        text: "Deck " + root.deck + " is empty";
+        color: Theme.faint;
+        horizontal-alignment: center;
+    }
+    TouchArea {
+        enabled: root.loaded && !Theme.replaying;
+        mouse-cursor: self.enabled ? pointer : default;
+        clicked => { Hands.wave-clicked(root.deck, self.mouse-x); }
+    }
+}
+
+// A whole track, small. Click to jump.
+export component Overview inherits Rectangle {
+    in property <int> deck;
+    in property <bool> loaded;
+    in property <image> ahead;
+    in property <image> played;
+    in property <[Pad]> pads;
+    in property <DeckNow> now;
+    property <length> marks: Theme.px(9);
+    property <length> at: round(root.width / 1px * root.now.played) * 1px;
+    out property <length> wave-height: root.height - root.marks;
+
+    accessible-role: slider;
+    accessible-label: "Deck " + root.deck + " place in the track";
+    accessible-value: root.loaded ? root.now.elapsed + ", " + root.now.remaining : "";
+    accessible-enabled: root.loaded;
+    accessible-read-only: Theme.replaying;
+
+    if root.loaded && root.now.loop-share > 0: Rectangle {
+        x: root.width * root.now.loop-from;
+        width: max(2px, root.width * root.now.loop-share);
+        y: root.marks;
+        height: root.wave-height;
+        background: Theme.deck(root.deck).with-alpha(0.35);
+    }
+    if root.loaded: Rectangle {
+        x: 0; y: root.marks;
+        width: root.at;
+        height: root.wave-height;
+        clip: true;
+        Image { x: 0; y: 0; width: root.width; height: parent.height; source: root.played; image-fit: fill; }
+    }
+    if root.loaded: Rectangle {
+        x: root.at; y: root.marks;
+        width: root.width - root.at;
+        height: root.wave-height;
+        clip: true;
+        Image { x: -root.at; y: 0; width: root.width; height: parent.height; source: root.ahead; image-fit: fill; }
+    }
+    for pad in root.pads: Rectangle {
+        visible: root.loaded && pad.set;
+        width: Theme.px(5);
+        height: self.width;
+        border-radius: self.width / 2;
+        x: root.width * pad.share - self.width / 2;
+        y: Theme.px(1);
+        background: Theme.deck(root.deck);
+    }
+    if root.loaded: Rectangle {
+        x: root.at - 1px;
+        y: 0;
+        width: 2px;
+        height: root.height;
+        border-radius: 1px;
+        background: white;
+    }
+    TouchArea {
+        enabled: root.loaded && !Theme.replaying;
+        mouse-cursor: self.enabled ? pointer : default;
+        clicked => { Hands.overview-clicked(root.deck, clamp(self.mouse-x / root.width, 0, 1)); }
+    }
+}

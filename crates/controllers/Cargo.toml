@@ -1,0 +1,12 @@
+[package]
+name = "segue-controllers"
+description = "Turns DJ controllers into moves, and lights their buttons"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+segue-mixlog.workspace = true
+segue-player.workspace = true
+midir = "0.11"

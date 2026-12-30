@@ -1,0 +1,251 @@
+// Knobs and faders.
+
+import { Hands, Theme } from "theme.slint";
+import { FocusRing, Label } from "parts.slint";
+
+// What knobs and faders have in common: being dragged, reset and stepped.
+// While somebody holds one it stays with their hand, whatever arrives from
+// the engine, and for a moment after, until the engine has caught up.
+component Dial inherits Rectangle {
+    in property <string> label;
+    in property <float> value;
+    in property <bool> middle: true;
+    in property <float> home: 0.5;
+    in property <bool> resets: true;
+    in property <bool> sideways;
+    // Shows its value, but can't be turned.
+    in property <bool> locked: Theme.replaying;
+    in property <length> travel: Theme.px(150);
+    in property <string> says: round(root.shown * 100) + "%";
+    out property <bool> focused: keys.has-focus;
+    out property <bool> hover: touch.has-hover || touch.pressed;
+    out property <float> shown: !root.locked && (touch.pressed || settle.running) ? root.held : root.value;
+    callback turned(value: float);
+
+    property <float> held;
+    property <float> start;
+    property <length> from;
+
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: root.says;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 1;
+    accessible-value-step: 0.05;
+    accessible-read-only: root.locked;
+    accessible-action-increment => { root.step(0.05); }
+    accessible-action-decrement => { root.step(-0.05); }
+    accessible-action-set-value(v) => { if (v.is-float()) { root.turn(clamp(v.to-float(), 0, 1)); } }
+
+    function turn(v: float) {
+        if (root.locked) { return; }
+        root.held = v;
+        root.turned(v);
+    }
+    function step(by: float) {
+        root.turn(clamp(root.shown + by, 0, 1));
+        settle.running = true;
+    }
+
+    settle := Timer {
+        interval: 150ms;
+        running: false;
+        triggered => { self.running = false; }
+    }
+
+    touch := TouchArea {
+        enabled: !root.locked;
+        mouse-cursor: root.locked ? default : root.sideways ? ew-resize : ns-resize;
+        pointer-event(e) => {
+            if (e.button != PointerEventButton.left) { return; }
+            if (e.kind == PointerEventKind.down) {
+                // Already pressed here, so `shown` is the hand's value, not
+                // where the control was.
+                root.start = settle.running ? root.held : root.value;
+                root.held = root.start;
+                root.from = root.sideways ? self.mouse-x : self.mouse-y;
+                settle.running = false;
+            } else {
+                settle.running = true;
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                root.turn(Hands.dragged(root.start,
+                    root.sideways ? self.mouse-x - root.from : root.from - self.mouse-y,
+                    root.travel, root.middle));
+            }
+        }
+        double-clicked => {
+            if (root.resets) {
+                root.start = root.home;
+                root.turn(root.home);
+                settle.running = true;
+            }
+        }
+    }
+
+    keys := FocusScope {
+        enabled: !root.locked;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == Key.UpArrow || e.text == Key.RightArrow) {
+                root.step(e.modifiers.shift ? 0.01 : 0.05);
+                return accept;
+            }
+            if (e.text == Key.DownArrow || e.text == Key.LeftArrow) {
+                root.step(e.modifiers.shift ? -0.01 : -0.05);
+                return accept;
+            }
+            if (e.text == Key.Home && root.resets) {
+                root.turn(root.home);
+                settle.running = true;
+                return accept;
+            }
+            reject
+        }
+    }
+
+    @children
+}
+
+export component Knob inherits Dial {
+    in property <length> cap: self.width * 0.70;
+    width: Theme.px(44);
+    height: self.width;
+    property <angle> turn-angle: (root.shown - 0.5) * 270deg;
+    property <bool> centred: root.middle && abs(root.shown - 0.5) < 0.004;
+
+    for i in 11: Rectangle {
+        property <angle> at: i * 27deg - 135deg;
+        property <bool> large: mod(i, 5) == 0;
+        width: root.width * (self.large ? 0.058 : 0.036);
+        height: self.width;
+        border-radius: self.width / 2;
+        x: root.width / 2 + sin(self.at) * root.width * 0.46 - self.width / 2;
+        y: root.height / 2 - cos(self.at) * root.height * 0.46 - self.height / 2;
+        background: self.large ? #94a09d : #515c5a;
+    }
+    Rectangle {
+        width: root.cap;
+        height: root.cap;
+        border-radius: self.width / 2;
+        background: #0a0c0c;
+        drop-shadow-offset-y: Theme.px(3);
+        drop-shadow-blur: Theme.px(6);
+        drop-shadow-color: root.locked ? transparent : #000000b0;
+        Rectangle {
+            width: parent.width - 2px;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: root.locked ? @linear-gradient(180deg, #1d2222 0%, #1d2222 100%) : root.hover ? @linear-gradient(180deg, #414a4a 0%, #1e2323 100%) : @linear-gradient(180deg, #353d3d 0%, #181c1c 100%);
+            inner-shadow-offset-y: 1px;
+            inner-shadow-color: root.locked ? transparent : #ffffff20;
+        }
+    }
+    Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        stroke: root.centred ? Theme.white : Theme.mint;
+        stroke-width: root.width * 0.06;
+        stroke-line-cap: round;
+        MoveTo { x: 50 + 30 * sin(root.turn-angle); y: 50 - 30 * cos(root.turn-angle); }
+        LineTo { x: 50 + 16 * sin(root.turn-angle); y: 50 - 16 * cos(root.turn-angle); }
+    }
+    FocusRing { shown: root.focused; radius: root.width / 2; away: 1px; }
+}
+
+component Thumb inherits Rectangle {
+    in property <bool> hover;
+    in property <bool> locked;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: #0a0c0c;
+    drop-shadow-offset-y: Theme.px(3);
+    drop-shadow-blur: Theme.px(7);
+    drop-shadow-color: root.locked ? transparent : #000000b0;
+    Rectangle {
+        width: parent.width - 2px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.locked ? @linear-gradient(180deg, #262d2d 0%, #262d2d 100%) : root.hover ? @linear-gradient(180deg, #465050 0%, #272d2d 100%) : @linear-gradient(180deg, #3a4343 0%, #1f2424 100%);
+        inner-shadow-offset-y: 1px;
+        inner-shadow-color: root.locked ? transparent : #ffffff24;
+    }
+    Rectangle {
+        width: round(parent.width / 1px * 0.52) * 1px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: @linear-gradient(180deg, #171b1b 0%, #252b2b 100%);
+        border-width: 1px;
+        border-color: #0c0e0e;
+    }
+}
+
+// An upright fader.
+export component Fader inherits Dial {
+    in property <bool> centre-line;
+    property <length> thumb: Theme.px(30);
+    property <length> run: self.height - root.thumb;
+    travel: root.run;
+    width: Theme.px(36);
+
+    for i in 11: Rectangle {
+        property <bool> main: mod(i, 5) == 0;
+        width: self.main ? Theme.px(24) : Theme.px(18);
+        height: 1px;
+        y: root.thumb / 2 + round(root.run / 1px * i / 10) * 1px;
+        background: root.centre-line && i == 5 ? Theme.white : self.main ? #57625f : #3a4342;
+    }
+    Rectangle {
+        width: Theme.px(5);
+        y: root.thumb / 2 - Theme.px(4);
+        height: root.run + 2 * Theme.px(4);
+        border-radius: self.width / 2;
+        background: #070909;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: #ffffff14;
+    }
+    Thumb {
+        width: root.thumb;
+        y: root.run * (1 - root.shown);
+        hover: root.hover;
+        locked: root.locked;
+    }
+    FocusRing { shown: root.focused; radius: Theme.px(10); away: 1px; }
+}
+
+export component Crossfader inherits Dial {
+    property <length> thumb: Theme.px(30);
+    property <length> run: self.width - root.thumb;
+    sideways: true;
+    travel: root.run;
+    height: Theme.px(34);
+    label: "Crossfader";
+
+    for i in 11: Rectangle {
+        property <bool> main: mod(i, 5) == 0;
+        height: self.main ? Theme.px(20) : Theme.px(13);
+        width: 1px;
+        x: root.thumb / 2 + round(root.run / 1px * i / 10) * 1px;
+        background: i == 5 ? Theme.white : self.main ? #57625f : #3a4342;
+    }
+    Rectangle {
+        height: Theme.px(5);
+        x: root.thumb / 2 - Theme.px(4);
+        width: root.run + 2 * Theme.px(4);
+        border-radius: self.height / 2;
+        background: #070909;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: #ffffff14;
+    }
+    Thumb {
+        width: root.thumb;
+        x: root.run * root.shown;
+        hover: root.hover;
+        locked: root.locked;
+    }
+    FocusRing { shown: root.focused; radius: Theme.px(10); away: 1px; }
+}

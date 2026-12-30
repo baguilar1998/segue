@@ -1,0 +1,152 @@
+// Colours, sizes and the shapes of the data the screen shows.
+
+export global Theme {
+    // The window's size decides one scale for everything, so proportions hold.
+    in-out property <float> scale: 1;
+    // Text shrinks less than shapes do, to stay readable.
+    out property <float> text-scale: max(self.scale, 0.92);
+
+    // A saved mix is moving the controls, so hands can't until they take over.
+    in-out property <bool> replaying;
+
+    public pure function px(n: float) -> length { round(n * self.scale) * 1px }
+    public pure function pt(n: float) -> length { round(n * self.text-scale * 2) * 0.5px }
+
+    out property <length> body: self.pt(13);
+    out property <length> small: self.pt(12);
+    out property <string> narrow: "DIN Condensed";
+
+    out property <color> ink: #e6ebe9;
+    out property <color> soft: #98a4a1;
+    out property <color> faint: #6d7977;
+    out property <color> well: #0d0f0f;
+    out property <color> line: #222828;
+    out property <color> mint: #6fe0a2;
+    out property <color> white: #f0f4f2;
+    out property <color> coral: #ff9079;
+    out property <color> on-mint: #0d2016;
+    out property <brush> raised: @linear-gradient(180deg, #2a3030 0%, #1b1f1f 100%);
+    out property <brush> lifted: @linear-gradient(180deg, #323939 0%, #212626 100%);
+    out property <brush> panel: @linear-gradient(180deg, #242a2a 0%, #1b2020 100%);
+
+    public pure function deck(n: int) -> color { n == 1 ? self.mint : self.white }
+}
+
+// What a control on a deck can do. Each is one of the mix log's controls.
+export enum Move {
+    play, cue, hot-cue, hot-cue-clear, touch, loop, tempo, sync, key-lock, quantize,
+    trim, high, mid, low, filter, volume, listen,
+}
+
+export enum Shared { crossfader, fx-deck, fx-beats, fx-depth, fx-on, head-mix, head-level }
+
+export struct TrackText { loaded: bool, title: string, artist: string, key: string }
+
+// Changes when somebody turns or presses something.
+export struct DeckControls {
+    playing: bool,
+    sync: bool,
+    key-lock: bool,
+    quantize: bool,
+    listening: bool,
+    touched: bool,
+    bpm: string,
+    tempo: string,
+    tempo-fader: float,
+    trim: float,
+    high: float,
+    mid: float,
+    low: float,
+    filter: float,
+    volume: float,
+    // The loop that is on, as its place in the list of sizes. -1 is none.
+    loop-size: int,
+}
+
+// Changes all the time while a deck plays.
+export struct DeckNow {
+    elapsed: string,
+    remaining: string,
+    bar: string,
+    angle: angle,
+    // How much of the track has played, 0 to 1.
+    played: float,
+    lamps: int,
+    // Where the track starts in the scrolling waveform, from its left edge.
+    offset: length,
+    // The loop that is on, from the track's start. No width is no loop.
+    loop-start: length,
+    loop-width: length,
+    // The same loop as shares of the track.
+    loop-from: float,
+    loop-share: float,
+}
+
+export struct Pad {
+    set: bool,
+    at: string,
+    // From the track's start, in the scrolling waveform.
+    x: length,
+    // As a share of the track.
+    share: float,
+}
+
+export struct Tile { ahead: image, played: image, x: length, width: length }
+
+export struct MixerControls {
+    crossfader: float,
+    // Places in the lists of effects and beats. -1 is none of them.
+    fx-type: int,
+    fx-deck: int,
+    fx-beats: string,
+    fx-depth: float,
+    fx-on: bool,
+    head-mix: float,
+    head-level: float,
+}
+
+export struct Line {
+    title: string,
+    artist: string,
+    bpm: string,
+    key: string,
+    length: string,
+    note: string,
+}
+
+// A saved mix in the library.
+export struct MixLine { title: string, when: string, tracks: string, length: string }
+
+// The mix that is being replayed.
+export struct ReplayNow { on: bool, title: string, at: string, length: string, played: float }
+
+// Everything the screen asks of the program.
+export global Hands {
+    callback deck(deck: int, what: Move, value: float);
+    callback shared(what: Shared, value: float);
+    callback effect(index: int);
+    callback beats(step: int);
+    callback wave-clicked(deck: int, x: length);
+    callback overview-clicked(deck: int, share: float);
+    // Places on the wheel are from its centre, where 1 is its edge.
+    callback jog-down(deck: int, x: float, y: float);
+    callback jog-moved(deck: int, x: float, y: float);
+    callback jog-up(deck: int);
+    callback load(deck: int, row: int);
+    callback load-free(row: int);
+    callback search(text: string);
+    callback add-folder();
+    callback record();
+    callback choose-output(name: string);
+    callback replay(mix: int);
+    callback replay-seek(share: float);
+    callback stop-replay();
+    callback take-over();
+    callback rename-mix(mix: int, title: string);
+    // A click on something that only shows a replay.
+    callback locked();
+    // The library's other tab was opened.
+    callback tab-changed();
+
+    pure callback dragged(start: float, moved: length, travel: length, middle: bool) -> float;
+}

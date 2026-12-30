@@ -1,0 +1,222 @@
+import { DeckControls, DeckNow, Hands, MixerControls, Move, Shared, Theme } from "theme.slint";
+import { Label, Lamp, Panel, RoundButton, Well } from "parts.slint";
+import { Crossfader, Fader, Knob } from "dials.slint";
+
+export component Headphones inherits Path {
+    in property <color> tint;
+    viewbox-width: 24; viewbox-height: 24;
+    stroke: root.tint;
+    stroke-width: root.width * 0.085;
+    stroke-line-cap: round;
+    commands: "M4 15.5v-3a8 8 0 0 1 16 0v3 M4.9 15.2v3.6 M19.1 15.2v3.6 M6.4 15.2v3.6 M17.6 15.2v3.6";
+}
+
+// How loud a deck is before its fader. The top lamp is a warning.
+component Meter inherits Rectangle {
+    in property <int> lit;
+    property <int> count: 14;
+    width: Theme.px(8);
+    for i in root.count: Lamp {
+        x: 0;
+        y: (root.height - self.height) * i / (root.count - 1);
+        on: root.lit >= root.count - i;
+        glow: i == 0 ? Theme.coral : Theme.mint;
+    }
+}
+
+component Channel inherits Rectangle {
+    in property <int> deck;
+    in property <DeckControls> controls;
+    in property <DeckNow> now;
+    in property <length> step;
+    property <string> who: "Deck " + root.deck;
+    // Deck 2's side is a mirror image.
+    property <bool> right: root.deck == 2;
+    function place(x: length, w: length) -> length { root.right ? root.width - x - w : x }
+    function move(what: Move, value: float) { Hands.deck(root.deck, what, value); }
+
+    Fader {
+        x: root.place(0px, self.width);
+        height: root.height;
+        label: root.who + " volume";
+        middle: false;
+        resets: false;
+        value: root.controls.volume;
+        turned(v) => { root.move(Move.volume, v); }
+    }
+    Meter {
+        x: root.place(Theme.px(44), self.width);
+        y: Theme.px(8);
+        height: root.height - 2 * self.y;
+        lit: root.now.lamps;
+    }
+    property <length> knob-x: root.place(root.width - Theme.px(44), Theme.px(44));
+    property <length> down: (root.step - Theme.px(44)) / 2;
+    Knob {
+        x: root.knob-x; y: root.down;
+        label: root.who + " trim";
+        value: root.controls.trim;
+        turned(v) => { root.move(Move.trim, v); }
+    }
+    Knob {
+        x: root.knob-x; y: root.down + root.step;
+        label: root.who + " high";
+        value: root.controls.high;
+        turned(v) => { root.move(Move.high, v); }
+    }
+    Knob {
+        x: root.knob-x; y: root.down + 2 * root.step;
+        label: root.who + " mid";
+        value: root.controls.mid;
+        turned(v) => { root.move(Move.mid, v); }
+    }
+    Knob {
+        x: root.knob-x; y: root.down + 3 * root.step;
+        label: root.who + " low";
+        value: root.controls.low;
+        turned(v) => { root.move(Move.low, v); }
+    }
+    Knob {
+        x: root.knob-x; y: root.down + 4 * root.step;
+        label: root.who + " filter";
+        value: root.controls.filter;
+        turned(v) => { root.move(Move.filter, v); }
+    }
+}
+
+export component Mixer inherits Panel {
+    in property <DeckControls> one;
+    in property <DeckControls> two;
+    in property <DeckNow> one-now;
+    in property <DeckNow> two-now;
+    in property <MixerControls> controls;
+
+    property <length> pad: Theme.px(14);
+    property <length> inner: root.width - 2 * root.pad;
+    property <length> phones-height: Theme.px(48);
+    property <length> cross-height: Theme.px(34);
+    property <length> knobs-height: root.height - 2 * root.pad - root.phones-height - root.cross-height - 2 * Theme.px(9);
+    property <length> step: root.knobs-height / 5;
+    property <length> side: Theme.px(108);
+
+    Channel {
+        x: root.pad; y: root.pad;
+        width: root.side;
+        height: root.knobs-height;
+        deck: 1;
+        controls: root.one;
+        now: root.one-now;
+        step: root.step;
+    }
+    Channel {
+        x: root.width - root.pad - self.width; y: root.pad;
+        width: root.side;
+        height: root.knobs-height;
+        deck: 2;
+        controls: root.two;
+        now: root.two-now;
+        step: root.step;
+    }
+    for name[i] in ["Trim", "High", "Mid", "Low", "Filter"]: Label {
+        x: root.pad + root.side;
+        y: root.pad + i * root.step;
+        width: root.inner - 2 * root.side;
+        height: root.step;
+        text: name;
+        font-size: Theme.small;
+        font-weight: 500;
+        color: Theme.soft;
+        horizontal-alignment: center;
+    }
+
+    // Everything about the headphones, together.
+    Well {
+        x: root.pad;
+        y: root.pad + root.knobs-height + Theme.px(9);
+        width: root.inner;
+        height: root.phones-height;
+        border-radius: self.height / 2;
+        listen-one := RoundButton {
+            x: Theme.px(6);
+            width: Theme.px(36);
+            label: "Deck 1 in the headphones";
+            toggles: true;
+            locked: Theme.replaying;
+            on: root.one.listening;
+            clicked => { Hands.deck(1, Move.listen, self.on ? 0 : 1); }
+            Headphones { width: parent.width * 0.5; height: self.width; tint: root.one.listening ? Theme.mint : Theme.ink; }
+        }
+        listen-two := RoundButton {
+            x: parent.width - self.width - Theme.px(6);
+            width: Theme.px(36);
+            label: "Deck 2 in the headphones";
+            toggles: true;
+            locked: Theme.replaying;
+            on: root.two.listening;
+            clicked => { Hands.deck(2, Move.listen, self.on ? 0 : 1); }
+            Headphones { width: parent.width * 0.5; height: self.width; tint: root.two.listening ? Theme.mint : Theme.ink; }
+        }
+        mix := Knob {
+            x: parent.width / 2 - self.width - Theme.px(3);
+            width: Theme.px(40);
+            label: "Headphones mix, from the chosen decks to the main sound";
+            value: root.controls.head-mix;
+            turned(v) => { Hands.shared(Shared.head-mix, v); }
+        }
+        level := Knob {
+            x: parent.width / 2 + Theme.px(3);
+            width: Theme.px(40);
+            label: "Headphones level";
+            middle: false;
+            value: root.controls.head-level;
+            turned(v) => { Hands.shared(Shared.head-level, v); }
+        }
+        Label {
+            x: listen-one.x + listen-one.width;
+            width: mix.x - self.x - Theme.px(3);
+            height: parent.height;
+            horizontal-alignment: right;
+            text: "Mix";
+            font-size: Theme.small;
+            font-weight: 500;
+            color: Theme.soft;
+        }
+        Label {
+            x: level.x + level.width + Theme.px(3);
+            width: listen-two.x - self.x;
+            height: parent.height;
+            text: "Level";
+            font-size: Theme.small;
+            font-weight: 500;
+            color: Theme.soft;
+        }
+    }
+
+    Label {
+        x: root.pad;
+        y: cross.y;
+        width: Theme.px(20);
+        height: cross.height;
+        horizontal-alignment: center;
+        text: "1";
+        font-weight: 600;
+        color: Theme.deck(1);
+    }
+    cross := Crossfader {
+        x: root.pad + Theme.px(24);
+        y: root.height - root.pad - self.height;
+        width: root.inner - 2 * Theme.px(24);
+        value: root.controls.crossfader;
+        turned(v) => { Hands.shared(Shared.crossfader, v); }
+    }
+    Label {
+        x: root.width - root.pad - self.width;
+        y: cross.y;
+        width: Theme.px(20);
+        height: cross.height;
+        horizontal-alignment: center;
+        text: "2";
+        font-weight: 600;
+        color: Theme.deck(2);
+    }
+}

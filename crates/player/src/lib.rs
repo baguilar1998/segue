@@ -17,6 +17,7 @@
 mod controls;
 pub mod demo;
 mod live;
+mod monitor;
 mod player;
 pub mod proof;
 mod refusal;
@@ -24,7 +25,8 @@ mod replay;
 mod tracks;
 pub mod wav;
 
-pub use live::{record, Hands, Live, Recorded};
+pub use live::{record, Hands, Live, OnDeck, Recorded};
+pub use monitor::{DeckView, MixerView, Monitor};
 pub use player::{Difference, Player, State, Stepper};
 pub use refusal::Refusal;
 pub use replay::{Replay, ReplayError};
@@ -33,6 +35,9 @@ pub use tracks::{fingerprint, Tracks};
 /// Frames per engine step: 1.3 ms at 48 kHz.
 pub const STEP: usize = 64;
 
+/// Channels the engine plays: the main mix, then the headphones.
+pub const OUTPUTS: usize = 4;
+
 /// The engine named in a mix's header. Change it with the pin in `Cargo.toml`
 /// or when [`Player::new`] sets the engine up differently.
-pub const ENGINE: &str = "opendj-0.9.8+segue.1";
+pub const ENGINE: &str = "opendj-0.9.8+segue.2";

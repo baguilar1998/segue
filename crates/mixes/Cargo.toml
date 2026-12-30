@@ -1,0 +1,12 @@
+[package]
+name = "segue-mixes"
+description = "Keeps saved mixes in a folder on this computer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+segue-mixlog.workspace = true
+serde.workspace = true
+serde_json.workspace = true

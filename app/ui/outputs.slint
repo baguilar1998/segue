@@ -1,0 +1,82 @@
+// Where the sound goes.
+
+import { Hands, Theme } from "theme.slint";
+import { Label, Lamp, Press } from "parts.slint";
+
+export component Outputs inherits Rectangle {
+    in-out property <bool> open;
+    in property <length> left;
+    in property <length> top;
+    in property <[string]> outputs;
+    in property <string> current;
+    in property <bool> headphones;
+    callback closed();
+
+    if root.open: TouchArea {
+        // A click anywhere else closes the list, and does nothing more.
+        clicked => { root.open = false; root.closed(); }
+    }
+    if root.open: Rectangle {
+        x: min(root.left - Theme.px(12), root.width - self.width - Theme.px(14));
+        y: root.top;
+        width: Theme.px(300);
+        height: list.preferred-height;
+        background: #262c2c;
+        border-radius: Theme.px(12);
+        border-width: 1px;
+        border-color: #3a4242;
+        drop-shadow-offset-y: Theme.px(8);
+        drop-shadow-blur: Theme.px(24);
+        drop-shadow-color: #000000b0;
+        TouchArea { }
+        list := VerticalLayout {
+            padding: Theme.px(6);
+            Rectangle {
+                height: Theme.px(30);
+                Label {
+                    x: Theme.px(10);
+                    height: parent.height;
+                    text: root.outputs.length == 0 ? "No sound outputs found" : "Play sound through";
+                    color: Theme.soft;
+                    font-size: Theme.small;
+                }
+            }
+            for name in root.outputs: choice := Press {
+                height: Theme.px(34);
+                radius: Theme.px(8);
+                label: "Play through " + name;
+                toggles: true;
+                on: name == root.current;
+                clicked => {
+                    Hands.choose-output(name);
+                    root.open = false;
+                    root.closed();
+                }
+                Rectangle {
+                    background: choice.hover ? #ffffff12 : transparent;
+                    border-radius: choice.radius;
+                }
+                Lamp { x: Theme.px(10); on: choice.on; }
+                Label {
+                    accessible-role: none;
+                    x: Theme.px(28);
+                    width: parent.width - self.x - Theme.px(10);
+                    height: parent.height;
+                    text: name;
+                }
+            }
+            if root.current != "" && !root.headphones: Rectangle {
+                height: Theme.px(48);
+                Label {
+                    x: Theme.px(10);
+                    width: parent.width - 2 * self.x;
+                    height: parent.height;
+                    text: "To cue in headphones, play through your controller instead.";
+                    wrap: word-wrap;
+                    color: Theme.soft;
+                    font-size: Theme.small;
+                }
+            }
+        }
+    }
+}

@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 
 use opendj_engine::{effect_name, Audio, Source, Track};
 use segue_mixlog::{Control, Control::*, Value};
-use segue_player::{demo, Player, Refusal, Tracks, STEP};
+use segue_player::{demo, Monitor, Player, Refusal, Tracks, OUTPUTS, STEP};
 
 fn tracks() -> &'static (Tracks, [String; 3]) {
     static TRACKS: OnceLock<(Tracks, [String; 3])> = OnceLock::new();
@@ -17,7 +17,7 @@ struct Desk(Box<Player>);
 
 impl Desk {
     fn new() -> Self {
-        Desk(Player::new(48_000, tracks().0.clone()).unwrap())
+        Desk(Player::new(48_000).unwrap())
     }
 
     /// With a track on both decks.
@@ -29,7 +29,12 @@ impl Desk {
     }
 
     fn try_set(&mut self, deck: u8, c: Control, v: impl Into<Value>) -> Result<(), Refusal> {
-        let result = self.0.apply((deck > 0).then_some(deck), c, &v.into());
+        let v = v.into();
+        let track = match &v {
+            Value::Text(id) => tracks().0.get(id),
+            Value::Number(_) => None,
+        };
+        let result = self.0.apply((deck > 0).then_some(deck), c, &v, track);
         self.play(STEP);
         result
     }
@@ -41,9 +46,9 @@ impl Desk {
     fn play(&mut self, frames: usize) -> Vec<f32> {
         let mut sound = Vec::new();
         for _ in 0..frames.div_ceil(STEP) {
-            let mut step = [0.0; STEP * 2];
+            let mut step = [0.0; STEP * OUTPUTS];
             self.0.step(&mut step);
-            sound.extend(step);
+            sound.extend(step.chunks(OUTPUTS).flat_map(|f| &f[..2]));
         }
         sound
     }
@@ -171,8 +176,12 @@ fn seek_works_in_tracks_over_an_hour() {
             info: Default::default(),
         })
         .unwrap();
-    let mut desk = Desk(Player::new(48_000, tracks).unwrap());
-    desk.set(1, Load, id.as_str());
+    let mut desk = Desk::new();
+    let id_value = Value::from(id.as_str());
+    desk.0
+        .apply(Some(1), Load, &id_value, tracks.get(&id))
+        .unwrap();
+    desk.play(STEP);
     desk.set(1, Seek, 1800.0);
     desk.play(480);
     let at = desk.get("[Channel1],playposition") * seconds as f64;
@@ -208,7 +217,7 @@ fn the_wheel_moves_the_track_and_turns_add_up() {
         let mut desk = Desk::loaded();
         desk.set(1, Seek, 20.0);
         for &t in turns {
-            desk.0.apply(Some(1), Jog, &t.into()).unwrap();
+            desk.0.apply(Some(1), Jog, &t.into(), None).unwrap();
         }
         desk.play(48_000);
         desk.seconds(1)
@@ -336,7 +345,7 @@ fn impossible_moves_are_refused_and_change_nothing() {
         (0, FxType, "wobble".into(), Refusal::UnknownEffect),
         (1, Volume, "loud".into(), Refusal::WrongKind),
     ] {
-        let got = desk.0.apply((deck > 0).then_some(deck), c, &v);
+        let got = desk.0.apply((deck > 0).then_some(deck), c, &v, None);
         if c == Load && v == number(1.0) {
             assert!(got.is_err());
         } else {
@@ -354,6 +363,165 @@ fn impossible_moves_are_refused_and_change_nothing() {
 #[test]
 fn odd_sample_rates_are_refused() {
     for rate in [0, 1, 7_999, 192_001, u32::MAX] {
-        assert!(Player::new(rate, Tracks::default()).is_err(), "{rate}");
+        assert!(Player::new(rate).is_err(), "{rate}");
     }
+}
+
+#[test]
+fn cue_hot_cues_jumps_and_scratching() {
+    let mut desk = Desk::loaded();
+    let monitor = desk.0.monitor();
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 0.03, "{a} is not {b}");
+    desk.set(1, Seek, 20.0);
+    desk.set(1, HotCue, 3.0);
+    near(monitor.deck(1).hot_cues[2].unwrap(), 20.0);
+    desk.set(1, Seek, 40.0);
+    desk.set(1, HotCue, 3.0);
+    near(desk.seconds(1), 20.0);
+    // A hot cue on a stopped deck starts it.
+    assert!(monitor.deck(1).playing);
+    desk.set(1, Play, 0.0);
+    desk.set(1, HotCueClear, 3.0);
+    assert_eq!(monitor.deck(1).hot_cues, [None; 8]);
+
+    let beat = 60.0 / 124.0;
+    desk.set(1, Seek, 20.0);
+    desk.set(1, Jump, 4.0);
+    near(desk.seconds(1), 20.0 + 4.0 * beat);
+    desk.set(1, Jump, -8.0);
+    near(desk.seconds(1), 20.0 - 4.0 * beat);
+
+    // CUE on a stopped deck sets the cue point, and on a playing one goes back
+    // to it and stops.
+    desk.set(1, Seek, 30.0);
+    desk.set(1, Cue, 1.0);
+    desk.set(1, Cue, 0.0);
+    near(monitor.deck(1).cue, 30.0);
+    desk.set(1, Play, 1.0);
+    desk.play(48_000);
+    desk.set(1, Cue, 1.0);
+    desk.set(1, Cue, 0.0);
+    desk.play(4800);
+    near(desk.seconds(1), 30.0);
+    assert!(!monitor.deck(1).playing);
+
+    // A held record stops, and turns with the hand: 200 degrees at a second
+    // and four fifths a turn.
+    desk.set(1, Play, 1.0);
+    desk.set(1, Touch, 1.0);
+    desk.play(9600);
+    let held = desk.seconds(1);
+    desk.play(9600);
+    near(desk.seconds(1), held);
+    desk.set(1, Scratch, 200.0);
+    desk.play(9600);
+    near(desk.seconds(1), held + 1.0);
+}
+
+#[test]
+fn the_headphones_hear_a_deck_the_crowd_does_not() {
+    let mut desk = Desk::loaded();
+    desk.set(1, Volume, 0.0);
+    desk.set(1, Listen, 1.0);
+    desk.set(0, HeadLevel, 0.5);
+    desk.set(1, Seek, 40.0);
+    desk.set(1, Play, 1.0);
+    let (mut main, mut head) = (0.0f32, 0.0f32);
+    for _ in 0..750 {
+        let mut step = [0.0; STEP * OUTPUTS];
+        desk.0.step(&mut step);
+        for f in step.chunks(OUTPUTS) {
+            main = main.max(f[0].abs());
+            head = head.max(f[2].abs());
+        }
+    }
+    assert!(main < 1e-4 && head > 0.05, "main {main}, headphones {head}");
+}
+
+#[test]
+fn the_monitor_shows_what_the_log_says() {
+    let mut desk = Desk::loaded();
+    let monitor = desk.0.monitor();
+    for (deck, c, v) in [
+        (1, Trim, 0.25),
+        (1, EqHigh, 0.1),
+        (1, EqMid, 0.7),
+        (1, EqLow, 0.4),
+        (1, Filter, 0.9),
+        (1, Volume, 0.6),
+        (1, Tempo, 1.1),
+        (0, Crossfader, 0.2),
+        (0, HeadMix, 0.3),
+        (0, FxDepth, 0.8),
+        (0, FxDeck, 2.0),
+        (0, FxOn, 1.0),
+        (1, Listen, 1.0),
+        (1, KeyLock, 1.0),
+    ] {
+        desk.set(deck, c, v);
+    }
+    desk.set(0, FxType, "ping_pong");
+    desk.set(1, Seek, 20.0);
+    desk.set(1, Loop, 4.0);
+    let (d, m) = (monitor.deck(1), monitor.mixer());
+    let got = [
+        d.trim,
+        d.high,
+        d.mid,
+        d.low,
+        d.filter,
+        d.volume,
+        d.tempo,
+        m.crossfader,
+        m.head_mix,
+        m.fx_depth,
+    ];
+    for (g, w) in got
+        .iter()
+        .zip([0.25, 0.1, 0.7, 0.4, 0.9, 0.6, 1.1, 0.2, 0.3, 0.8])
+    {
+        assert!((g - w).abs() < 1e-9, "{got:?}");
+    }
+    assert!(d.loaded && d.listening && d.key_lock && !d.playing && m.fx_on);
+    assert_eq!((m.fx_type, m.fx_deck), ("ping_pong", 2));
+    assert!((d.bpm - 124.0 * 1.1).abs() < 0.01, "{}", d.bpm);
+    let (from, to) = d.looping.unwrap();
+    assert!((to - from - 4.0 * 60.0 / 124.0).abs() < 0.01);
+    assert_eq!(monitor.deck(3), Default::default());
+}
+
+#[test]
+fn loops_can_be_marked_by_hand() {
+    let mut desk = Desk::loaded();
+    let monitor = desk.0.monitor();
+    desk.set(1, Seek, 20.0);
+    desk.set(1, Play, 1.0);
+    desk.set(1, LoopIn, 1.0);
+    desk.play(48_000);
+    desk.set(1, LoopOut, 1.0);
+    let (from, to) = monitor.deck(1).looping.unwrap();
+    assert!((from - 20.0).abs() < 0.03 && (to - 21.0).abs() < 0.03);
+    desk.play(3 * 48_000);
+    assert!((from..=to).contains(&desk.seconds(1)));
+    desk.set(1, Reloop, 1.0);
+    assert_eq!(monitor.deck(1).looping, None);
+    desk.set(1, Reloop, 1.0);
+    assert_eq!(monitor.deck(1).looping, Some((from, to)));
+    desk.set(1, Reloop, 1.0);
+
+    // Loop pads go by how long it really is: 8 beats marked by hand are
+    // halved to 4, although 4 is the pad the engine thinks was last pressed.
+    let beat = 60.0 / 124.0;
+    let beats = |m: &Monitor| m.deck(1).looping.map(|(a, b)| ((b - a) / beat).round());
+    desk.set(1, Tempo, 1.2);
+    desk.set(1, LoopIn, 1.0);
+    desk.play((8.0 * beat / 1.2 * 48_000.0) as usize);
+    desk.set(1, LoopOut, 1.0);
+    assert_eq!(beats(&monitor), Some(8.0));
+    desk.set(1, Loop, 4.0);
+    assert_eq!(beats(&monitor), Some(4.0));
+    desk.set(1, Loop, 8.0);
+    assert_eq!(beats(&monitor), Some(8.0));
+    desk.set(1, Loop, 8.0);
+    assert_eq!(beats(&monitor), None);
 }

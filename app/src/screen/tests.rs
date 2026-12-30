@@ -1,0 +1,412 @@
+use i_slint_backend_testing::{
+    init_no_event_loop, mock_elapsed_time, AccessibleRole, ElementHandle,
+};
+use slint::platform::PointerEventButton;
+use slint::LogicalPosition;
+
+use segue_mixlog::Value;
+
+use super::*;
+
+type Asked = Rc<RefCell<Vec<Request>>>;
+
+/// A screen without a window, and what it has asked for.
+fn screen() -> (Screen, Asked) {
+    init_no_event_loop();
+    let asked = Asked::default();
+    let screen = Screen::new({
+        let asked = asked.clone();
+        move |r| asked.borrow_mut().push(r)
+    })
+    .unwrap();
+    screen
+        .window()
+        .set_size(slint::LogicalSize::new(1440.0, 900.0));
+    screen.0.ui.show().unwrap();
+    (screen, asked)
+}
+
+fn track() -> Arc<TrackInfo> {
+    Arc::new(TrackInfo {
+        title: "Night Bus".into(),
+        artist: "Mara Voss".into(),
+        key: "8A".into(),
+        bpm: 120.0,
+        duration: 200.0,
+        waveform: vec![[90, 60, 30, 100]; 20_000],
+        bins_per_second: 100.0,
+        beats: (0..400).map(|b| f64::from(b) * 0.5).collect(),
+    })
+}
+
+fn deck() -> DeckView {
+    DeckView {
+        loaded: true,
+        tempo: 1.0,
+        trim: 0.5,
+        ..DeckView::default()
+    }
+}
+
+fn show(screen: &Screen, deck: &DeckView, status: &Status) {
+    let decks = [
+        deck.clone(),
+        DeckView {
+            tempo: 1.0,
+            ..DeckView::default()
+        },
+    ];
+    screen.update(&decks, &MixerView::default(), status);
+    // Lets the window notice, as the event loop would.
+    mock_elapsed_time(Duration::from_millis(1));
+}
+
+fn find(screen: &Screen, label: &str) -> ElementHandle {
+    // Not the words on a button, which can be the same as its name.
+    let is_control = |e: &ElementHandle| {
+        !matches!(
+            e.accessible_role(),
+            None | Some(AccessibleRole::None | AccessibleRole::Text)
+        )
+    };
+    let found: Vec<_> = ElementHandle::find_by_accessible_label(&screen.0.ui, label)
+        .filter(is_control)
+        .collect();
+    assert_eq!(found.len(), 1, "elements called {label}");
+    found.into_iter().next().unwrap()
+}
+
+fn click(screen: &Screen, label: &str) {
+    find(screen, label).mock_single_click(PointerEventButton::Left);
+}
+
+fn on(deck: u8, control: Control, value: f64) -> Request {
+    Request::Action(Action::deck(deck, control, value))
+}
+
+#[test]
+fn clicking_play_asks_to_play_or_pause() {
+    let (screen, asked) = screen();
+    screen.set_track(1, Some(track()));
+    show(&screen, &deck(), &Status::default());
+    click(&screen, "Deck 1 play");
+    assert_eq!(asked.take(), [on(1, Control::Play, 1.0)]);
+
+    // It only changes once the engine says so.
+    let playing = DeckView {
+        playing: true,
+        ..deck()
+    };
+    show(&screen, &playing, &Status::default());
+    click(&screen, "Deck 1 pause");
+    assert_eq!(asked.take(), [on(1, Control::Play, 0.0)]);
+    // Deck 2 is empty, so its buttons do nothing.
+    click(&screen, "Deck 2 play");
+    assert_eq!(asked.take(), []);
+}
+
+#[test]
+fn cue_goes_down_and_up() {
+    let (screen, asked) = screen();
+    screen.set_track(1, Some(track()));
+    show(&screen, &deck(), &Status::default());
+    click(&screen, "Deck 1 cue");
+    assert_eq!(
+        asked.take(),
+        [on(1, Control::Cue, 1.0), on(1, Control::Cue, 0.0)]
+    );
+}
+
+#[test]
+fn a_dragged_knob_stays_with_the_hand() {
+    let (screen, asked) = screen();
+    screen.set_track(1, Some(track()));
+    show(&screen, &deck(), &Status::default());
+    let knob = find(&screen, "Deck 1 trim");
+    let (at, size) = (knob.absolute_position(), knob.size());
+    let (x, y) = (at.x + size.width / 2.0, at.y + size.height / 2.0);
+    let send = |e| screen.window().dispatch_event(e);
+    let button = PointerEventButton::Left;
+    use slint::platform::WindowEvent::*;
+    send(PointerMoved {
+        position: LogicalPosition::new(x, y),
+    });
+    send(PointerPressed {
+        position: LogicalPosition::new(x, y),
+        button,
+    });
+    // Up by a fifth of the knob's travel.
+    send(PointerMoved {
+        position: LogicalPosition::new(x, y - 30.0),
+    });
+    assert_eq!(asked.take(), [on(1, Control::Trim, 0.7)]);
+
+    // The engine still has the old value, then a controller sends another.
+    show(
+        &screen,
+        &DeckView {
+            trim: 0.1,
+            ..deck()
+        },
+        &Status::default(),
+    );
+    assert_eq!(knob.accessible_value().unwrap(), "70%");
+    send(PointerReleased {
+        position: LogicalPosition::new(x, y - 30.0),
+        button,
+    });
+    mock_elapsed_time(Duration::from_millis(400));
+    assert_eq!(knob.accessible_value().unwrap(), "10%");
+}
+
+#[test]
+fn space_plays_deck_1() {
+    let (screen, asked) = screen();
+    screen.set_track(1, Some(track()));
+    show(&screen, &deck(), &Status::default());
+    screen
+        .window()
+        .dispatch_event(slint::platform::WindowEvent::WindowActiveChanged(true));
+    let space = || {
+        let text: SharedString = " ".into();
+        let window = screen.window();
+        window.dispatch_event(slint::platform::WindowEvent::KeyPressed { text: text.clone() });
+        window.dispatch_event(slint::platform::WindowEvent::KeyReleased { text });
+    };
+    space();
+    assert_eq!(asked.take(), [on(1, Control::Play, 1.0)]);
+    // In the search box it is a space, until the DJ goes back to the decks.
+    let found: Vec<_> =
+        ElementHandle::find_by_element_id(&screen.0.ui, "Library::search").collect();
+    found[0].mock_single_click(PointerEventButton::Left);
+    space();
+    assert_eq!(asked.take(), [Request::Search(" ".into())]);
+    click(&screen, "Deck 1 sync");
+    asked.take();
+    space();
+    assert_eq!(asked.take(), [on(1, Control::Play, 1.0)]);
+}
+
+#[test]
+fn clicks_on_waveforms_seek() {
+    let (screen, asked) = screen();
+    screen.set_track(1, Some(track()));
+    show(
+        &screen,
+        &DeckView {
+            seconds: 50.0,
+            ..deck()
+        },
+        &Status::default(),
+    );
+    show(
+        &screen,
+        &DeckView {
+            seconds: 50.0,
+            ..deck()
+        },
+        &Status::default(),
+    );
+    // The middle of the overview is the middle of the track.
+    click(&screen, "Deck 1 place in the track");
+    let [Request::Action(a)] = &asked.take()[..] else {
+        panic!()
+    };
+    let Value::Number(to) = a.value else { panic!() };
+    assert_eq!(a.control, Control::Seek);
+    assert!((to - 100.0).abs() < 1.0, "{to}");
+    // And the middle of the scrolling one is where the deck is.
+    click(&screen, "Deck 1 waveform. Click to move.");
+    let [Request::Action(a)] = &asked.take()[..] else {
+        panic!()
+    };
+    let Value::Number(to) = a.value else { panic!() };
+    assert!((to - 50.0).abs() < 0.05, "{to}");
+}
+
+fn rows(n: usize) -> Vec<Row> {
+    let row = |i| Row {
+        title: format!("Track {i}"),
+        bpm: Some(128.0),
+        ..Row::default()
+    };
+    (0..n).map(row).collect()
+}
+
+#[test]
+fn tracks_load_onto_decks_that_are_not_playing() {
+    let (screen, asked) = screen();
+    screen.set_track(1, Some(track()));
+    screen.set_rows(rows(20_000));
+    let playing = DeckView {
+        playing: true,
+        ..deck()
+    };
+    show(&screen, &playing, &Status::default());
+    click(&screen, "Load Track 2 to deck 2");
+    assert_eq!(asked.take(), [Request::Load { deck: 2, row: 2 }]);
+    click(&screen, "Load Track 2 to deck 1");
+    assert_eq!(asked.take(), []);
+    assert_eq!(
+        screen.0.ui.get_notice(),
+        "Deck 1 is playing. Pause it before loading."
+    );
+}
+
+#[test]
+fn the_browse_knob_moves_the_choice() {
+    let (screen, _) = screen();
+    assert_eq!(screen.selected(), None);
+    screen.move_selection(1);
+    assert_eq!(screen.selected(), None);
+    screen.set_rows(rows(100));
+    screen.move_selection(1);
+    assert_eq!(screen.selected(), Some(0));
+    screen.move_selection(30);
+    assert_eq!(screen.selected(), Some(30));
+    screen.move_selection(-500);
+    assert_eq!(screen.selected(), Some(0));
+    screen.show_mixes();
+    assert_eq!(screen.selected(), None);
+}
+
+fn mixes() -> Vec<MixRow> {
+    // Two mixes may have the same title.
+    let mix = |id, title: &str| MixRow {
+        id,
+        title: title.into(),
+        when: "Today".into(),
+        tracks: "Night Bus".into(),
+        length: Some(100.0),
+    };
+    vec![mix(7, "Warm-up"), mix(9, "Late one"), mix(4, "Late one")]
+}
+
+#[test]
+fn a_replay_locks_the_decks_until_taken_over() {
+    let (screen, asked) = screen();
+    screen.set_track(1, Some(track()));
+    screen.set_mixes(mixes());
+    screen.show_mixes();
+    show(&screen, &deck(), &Status::default());
+    click(&screen, "Replay Warm-up");
+    assert_eq!(asked.take(), [Request::Replay { mix: 0, from: 0.0 }]);
+
+    let replaying = Status {
+        replay: Some(Replaying {
+            id: 4,
+            title: "Late one".into(),
+            at: 10.0,
+            length: 100.0,
+        }),
+        ..Status::default()
+    };
+    show(&screen, &deck(), &replaying);
+    show(&screen, &deck(), &replaying);
+    click(&screen, "Deck 1 play");
+    find(&screen, "Deck 1 trim").invoke_accessible_increment_action();
+    assert_eq!(asked.take(), []);
+    assert!(screen.0.ui.get_notice().contains("Take over"));
+
+    click(&screen, "Place in the mix");
+    let seek = asked.take();
+    let [Request::Replay { mix: 2, from }] = seek[..] else {
+        panic!("{seek:?}")
+    };
+    assert!((from - 50.0).abs() < 1.0, "{from}");
+    click(&screen, "Take over from here");
+    click(&screen, "Stop replay");
+    assert_eq!(asked.take(), [Request::TakeOver, Request::StopReplay]);
+
+    show(&screen, &deck(), &Status::default());
+    show(&screen, &deck(), &Status::default());
+    click(&screen, "Deck 1 play");
+    assert_eq!(asked.take(), [on(1, Control::Play, 1.0)]);
+}
+
+#[test]
+fn mixes_are_renamed_in_place() {
+    let (screen, asked) = screen();
+    screen
+        .window()
+        .dispatch_event(slint::platform::WindowEvent::WindowActiveChanged(true));
+    screen.set_mixes(mixes());
+    screen.show_mixes();
+    show(&screen, &deck(), &Status::default());
+    click(&screen, "Rename Warm-up");
+    mock_elapsed_time(Duration::from_millis(1));
+    for text in ["F", "r", "i", "\n"] {
+        let text = SharedString::from(text);
+        screen
+            .window()
+            .dispatch_event(slint::platform::WindowEvent::KeyPressed { text });
+    }
+    mock_elapsed_time(Duration::from_millis(1));
+    assert_eq!(
+        asked.take(),
+        [Request::RenameMix {
+            mix: 0,
+            title: "Fri".into()
+        }]
+    );
+}
+
+#[test]
+fn the_sound_output_is_chosen_from_a_list() {
+    let (screen, asked) = screen();
+    let status = Status {
+        output: "DDJ-FLX4".into(),
+        outputs: vec!["DDJ-FLX4".into(), "MacBook Pro Speakers".into()],
+        ..Status::default()
+    };
+    show(&screen, &deck(), &status);
+    click(&screen, "Sound output");
+    // Something else changes while the list is open.
+    let scanning = Some("Reading 1 of 2 tracks".into());
+    show(&screen, &deck(), &Status { scanning, ..status });
+    click(&screen, "Play through MacBook Pro Speakers");
+    assert_eq!(
+        asked.take(),
+        [Request::Output("MacBook Pro Speakers".into())]
+    );
+    let left =
+        ElementHandle::find_by_accessible_label(&screen.0.ui, "Play through MacBook Pro Speakers");
+    assert_eq!(left.count(), 0, "the list closes");
+}
+
+#[test]
+fn meters_light_up_in_steps() {
+    assert_eq!(lamps(0.0, 14), 0);
+    assert_eq!(lamps(f64::NAN, 14), 0);
+    assert_eq!(lamps(1.0, 14), 14);
+    assert_eq!(lamps(0.85, 14), 13);
+    assert_eq!(lamps(0.5, 14), 12);
+    assert_eq!(lamps(0.0001, 14), 0);
+}
+
+#[test]
+fn loops_match_their_buttons() {
+    assert_eq!(loop_size(2.0, 120.0), 4);
+    assert_eq!(loop_size(0.125, 120.0), 0);
+    assert_eq!(loop_size(1.4, 120.0), -1);
+    assert_eq!(loop_size(1.0, 0.0), -1);
+}
+
+#[test]
+fn effect_lengths_step_and_stop_at_the_ends() {
+    assert_eq!(next_beats(0.75, true), 1.0);
+    assert_eq!(next_beats(0.75, false), 0.5);
+    assert_eq!(next_beats(3.0, true), 4.0);
+    assert_eq!(next_beats(16.0, true), 16.0);
+    assert_eq!(next_beats(0.0625, false), 0.125);
+}
+
+#[test]
+fn double_clicked_tracks_go_where_nothing_plays() {
+    let (empty, paused, playing) = ((false, false), (true, false), (true, true));
+    assert_eq!(free_deck([empty, empty]), Some(1));
+    assert_eq!(free_deck([paused, empty]), Some(2));
+    assert_eq!(free_deck([paused, paused]), Some(1));
+    assert_eq!(free_deck([playing, paused]), Some(2));
+    assert_eq!(free_deck([playing, playing]), None);
+}

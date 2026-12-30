@@ -79,7 +79,8 @@ fn leaving_out_any_kind_of_move_is_noticed() {
     let mix = Mix::read(saved.as_slice()).unwrap();
     let all = [
         Load, Play, Seek, Jog, Loop, Tempo, Sync, KeyLock, Trim, EqHigh, EqMid, EqLow, Filter,
-        Volume, Crossfader, FxType, FxDeck, FxBeats, FxDepth, FxOn, Quantize,
+        Volume, Crossfader, FxType, FxDeck, FxBeats, FxDepth, Quantize, Cue, HotCue, Jump, Touch,
+        Scratch,
     ];
     let unnoticed: Vec<Control> = std::thread::scope(|s| {
         let checks: Vec<_> = all
@@ -200,4 +201,94 @@ fn editing_the_library_does_not_change_old_mixes() {
     }
     let again = replay(saved, &edited, demo::SECONDS, USUAL).unwrap();
     compare(take, &again).unwrap();
+}
+
+/// openDJ's sync treats a track as new by its place in memory, which must not
+/// differ between the mix and its replay.
+#[test]
+fn loading_the_same_track_again_on_a_synced_deck_replays_exactly() {
+    use Control::{Load, Play, Sync, Tempo};
+    let (tracks, ids) = demo::tracks().unwrap();
+    let (header, mut hands, mut live, mut recorded) =
+        segue_player::record(48_000, tracks.clone()).unwrap();
+    let mut saved = Vec::new();
+    segue_mixlog::write_line(&mut saved, &header).unwrap();
+    let mut sound = vec![0.0f32; 48_000 * 2 * 4];
+    for (part, out) in sound.chunks_mut(48_000 * 2).enumerate() {
+        let mut deck =
+            |deck, c, v: segue_mixlog::Value| hands.send(Action::deck(deck, c, v)).unwrap();
+        match part {
+            0 => {
+                deck(1, Load, ids[0].as_str().into());
+                deck(2, Load, ids[1].as_str().into());
+                deck(1, Play, 1.0.into());
+                deck(2, Play, 1.0.into());
+                deck(2, Sync, 1.0.into());
+            }
+            2 => {
+                deck(2, Load, ids[1].as_str().into());
+                deck(2, Play, 1.0.into());
+            }
+            // Far enough apart that sync would now pick half the tempo.
+            1 => deck(1, Tempo, 1.5.into()),
+            _ => {}
+        }
+        live.render(out);
+        recorded.write(&mut saved).unwrap();
+    }
+    let mut replay = Replay::new(Mix::read(saved.as_slice()).unwrap(), &tracks).unwrap();
+    let mut again = vec![0.0f32; sound.len()];
+    replay.render(&mut again).unwrap();
+    assert!(sound
+        .iter()
+        .zip(&again)
+        .all(|(a, b)| a.to_bits() == b.to_bits()));
+}
+
+#[test]
+fn hot_cues_a_track_came_with_are_in_the_mix() {
+    use Control::{HotCue, Load, Play};
+    let (demo, ids) = demo::tracks().unwrap();
+    let mut track = Track::clone(demo.get(&ids[0]).unwrap());
+    let cue = |number, seconds, end| opendj_engine::Hotcue {
+        number,
+        seconds,
+        end,
+        ..Default::default()
+    };
+    track.info.hotcues = vec![
+        cue(2, 20.0, None),
+        cue(4, 30.0, Some(32.0)),
+        cue(12, 5.0, None),
+    ];
+    let mut tracks = Tracks::default();
+    let id = tracks.add(track).unwrap();
+    assert_eq!(id, ids[0]);
+    let (header, mut hands, mut live, mut recorded) = segue_player::record(48_000, tracks).unwrap();
+    let mut saved = Vec::new();
+    segue_mixlog::write_line(&mut saved, &header).unwrap();
+    for (c, v) in [
+        (Load, segue_mixlog::Value::from(id.as_str())),
+        (HotCue, 3.0.into()),
+        (Play, 1.0.into()),
+    ] {
+        hands.send(Action::deck(1, c, v)).unwrap();
+    }
+    let mut sound = vec![0.0f32; 48_000];
+    live.render(&mut sound);
+    recorded.write(&mut saved).unwrap();
+    // Only pad 3's is a plain hot cue on one of the eight pads.
+    let cues = live.monitor().deck(1).hot_cues;
+    assert_eq!(cues[2], Some(20.0));
+    assert_eq!(cues.iter().flatten().count(), 1);
+    assert!(live.monitor().deck(1).seconds > 20.0);
+
+    // The replay's library has the track without them.
+    let mut replay = Replay::new(Mix::read(saved.as_slice()).unwrap(), &demo).unwrap();
+    let mut again = vec![0.0f32; sound.len()];
+    replay.render(&mut again).unwrap();
+    assert!(sound
+        .iter()
+        .zip(&again)
+        .all(|(a, b)| a.to_bits() == b.to_bits()));
 }

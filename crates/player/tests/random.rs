@@ -97,7 +97,7 @@ fn action(dice: &mut Dice, ids: &[String]) -> Action {
         "brake",
         "noise",
     ];
-    match dice.below(26) {
+    match dice.below(36) {
         0 => Action::deck(deck, Load, ids[dice.below(ids.len())].as_str()),
         1..=4 => Action::deck(deck, Play, on),
         5 => Action::deck(deck, Seek, dice.between(-1.0, 25.0)),
@@ -118,6 +118,16 @@ fn action(dice: &mut Dice, ids: &[String]) -> Action {
         22 => Action::shared(FxBeats, dice.pick(&sizes[1..9])),
         23 => Action::shared(FxDepth, knob),
         24 => Action::deck(deck, Quantize, on),
+        25 => Action::deck(deck, Cue, on),
+        26 => Action::deck(deck, HotCue, 1.0 + dice.below(8) as f64),
+        27 => Action::deck(deck, HotCueClear, 1.0 + dice.below(8) as f64),
+        28 => Action::deck(deck, Jump, dice.pick(&[-8.0, -1.0, 0.5, 4.0])),
+        29 => Action::deck(deck, Touch, f64::from(u8::from(dice.below(2) > 0))),
+        30 => Action::deck(deck, Scratch, dice.between(-90.0, 90.0)),
+        31 => Action::deck(deck, Listen, on),
+        32 => Action::deck(deck, LoopIn, 1.0),
+        33 => Action::deck(deck, LoopOut, 1.0),
+        34 => Action::deck(deck, Reloop, 1.0),
         _ => Action::shared(FxOn, on),
     }
 }

@@ -1,0 +1,137 @@
+import { Hands, ReplayNow, Theme } from "theme.slint";
+import { FocusRing, Label, Panel, Pill } from "parts.slint";
+
+// Three bars that breathe while something is being made ready.
+export component Working inherits Rectangle {
+    in property <bool> busy;
+    width: Theme.px(14);
+    height: Theme.px(14);
+    for i in 3: Rectangle {
+        property <float> reach: root.busy ? 0.6 + 0.3 * sin((animation-tick() / 1.6s - i * 0.15) * 360deg)
+            : [0.55, 1, 0.75][i];
+        x: i * Theme.px(5);
+        width: Theme.px(3.4);
+        height: max(self.width, root.height * self.reach);
+        y: root.height - self.height;
+        border-radius: self.width / 2;
+        background: Theme.mint;
+    }
+}
+
+// Shown while a saved mix plays.
+export component ReplayBar inherits Panel {
+    in property <ReplayNow> now;
+    // Something that takes a moment, such as skipping ahead.
+    in property <string> busy;
+    property <bool> waiting: root.busy != "";
+
+    accessible-role: groupbox;
+    accessible-label: root.waiting ? root.busy : "Replaying " + root.now.title;
+
+    mark := Working { x: Theme.px(16); busy: root.waiting; }
+    title := Label {
+        x: mark.x + mark.width + Theme.px(12);
+        width: min(self.preferred-width, root.width * 0.2);
+        text: root.now.title;
+        font-weight: 600;
+        font-size: Theme.pt(14);
+    }
+    Label {
+        x: title.x + title.width + Theme.px(12);
+        width: line.x - Theme.px(64) - self.x;
+        text: root.waiting ? root.busy : "Replaying";
+        color: Theme.soft;
+        font-size: Theme.small;
+    }
+    Label {
+        x: line.x - self.width - Theme.px(12);
+        width: Theme.px(52);
+        text: root.now.at;
+        horizontal-alignment: right;
+        font-size: Theme.small;
+        font-weight: 500;
+    }
+    line := Rectangle {
+        property <bool> dragging: touch.pressed;
+        property <float> held;
+        property <float> shown: self.dragging ? self.held : root.now.played;
+        x: round(root.width * 0.34 / 1px) * 1px;
+        width: stop.x - Theme.px(78) - self.x;
+        accessible-role: slider;
+        accessible-label: "Place in the mix";
+        accessible-value: root.now.at + " of " + root.now.length;
+        Rectangle {
+            height: Theme.px(6);
+            border-radius: self.height / 2;
+            background: Theme.well;
+            drop-shadow-offset-y: 1px;
+            drop-shadow-color: #ffffff14;
+            Rectangle {
+                x: 0;
+                width: max(parent.height, parent.width * line.shown);
+                border-radius: self.height / 2;
+                background: Theme.mint;
+                opacity: root.waiting ? 0.5 : 1;
+            }
+        }
+        Rectangle {
+            x: (line.width - self.width) * line.shown;
+            width: touch.has-hover || line.dragging ? Theme.px(18) : Theme.px(14);
+            height: self.width;
+            border-radius: self.width / 2;
+            background: Theme.white;
+            drop-shadow-offset-y: Theme.px(2);
+            drop-shadow-blur: Theme.px(5);
+            drop-shadow-color: #000000a0;
+        }
+        touch := TouchArea {
+                mouse-cursor: pointer;
+            pointer-event(e) => {
+                if (e.button != PointerEventButton.left) { return; }
+                if (e.kind == PointerEventKind.down) {
+                    line.held = clamp(self.mouse-x / self.width, 0, 1);
+                } else if (e.kind == PointerEventKind.up) {
+                    // Skipping can take a moment, so it happens once, at the end.
+                    Hands.replay-seek(line.held);
+                }
+            }
+            moved => { line.held = clamp(self.mouse-x / self.width, 0, 1); }
+        }
+        keys := FocusScope {
+                focus-on-click: false;
+            key-pressed(e) => {
+                if (e.text == Key.RightArrow) { Hands.replay-seek(min(1, root.now.played + 0.02)); return accept; }
+                if (e.text == Key.LeftArrow) { Hands.replay-seek(max(0, root.now.played - 0.02)); return accept; }
+                reject
+            }
+        }
+        FocusRing { shown: keys.has-focus; radius: Theme.px(8); away: 2px; }
+    }
+    Label {
+        x: line.x + line.width + Theme.px(12);
+        width: Theme.px(52);
+        text: root.now.length;
+        color: Theme.soft;
+        font-size: Theme.small;
+    }
+    stop := Pill {
+        x: take.x - self.width - Theme.px(8);
+        width: self.preferred-width;
+        height: Theme.px(32);
+        side: Theme.px(14);
+        text: "Stop replay";
+        label: "Stop replay";
+        clicked => { Hands.stop-replay(); }
+    }
+    take := Pill {
+        x: root.width - self.width - Theme.px(10);
+        width: self.preferred-width;
+        height: Theme.px(32);
+        side: Theme.px(18);
+        enabled: !root.waiting;
+        primary: true;
+        text: "Take over";
+        label: "Take over from here";
+        clicked => { Hands.take-over(); }
+    }
+}
