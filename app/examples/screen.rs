@@ -5,7 +5,8 @@
 //!
 //! `--shot out.png` saves a picture instead, from a window that is never seen.
 //! `--size 1440x900`, `--scale 2` and `--state playing|empty|long|problem|
-//! found|sweep|mixes|no-mixes|replay|skip|busy`
+//! found|sweep|mixes|no-mixes|replay|skip|busy|
+//! start|swap|drift`
 //! say of what, `--browse 40` which row to choose and `--click 300,200` where to
 //! click first. `--cost` measures how long frames take.
 
@@ -408,6 +409,12 @@ impl Engine {
                 engine.status.recording = None;
                 engine.mixes.clear();
             }
+            "start" => {
+                engine.decks[1].playing = false;
+                engine.decks[1].looping = None;
+            }
+            "swap" => engine.decks[1].looping = None,
+            "drift" => engine.decks[1].tempo *= 1.02,
             "busy" => {
                 engine.status.recording = None;
                 engine.status.busy = Some("Getting the mix ready".into());

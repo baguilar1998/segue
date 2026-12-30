@@ -69,7 +69,7 @@ The first build downloads openDJ's source and takes several minutes. In the app,
 - [x] Prove that a saved mix replays exactly
 - [ ] Usable decks with the DDJ-FLX4 (built, not yet tried on a real one)
 - [ ] Save, replay and take over (built, still to add: comparing two takes)
-- [ ] Phrase map (shows sections and what plays in them, still to add: corrections and suggestions)
+- [ ] Phrase map (shows sections, what plays in them and what to do next, still to add: corrections)
 - [ ] Set builder
 - [ ] Measured coach
 - [ ] Local AI explanations and video import

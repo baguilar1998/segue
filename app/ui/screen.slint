@@ -48,6 +48,7 @@ export component DecksWindow inherits Window {
     in property <[string]> outputs;
     in property <bool> headphones;
     in property <string> message;
+    in property <string> suggestion;
     in property <bool> recording;
     in property <string> recorded;
 
@@ -132,6 +133,26 @@ export component DecksWindow inherits Window {
                     color: #ffb3a3;
                     font-size: Theme.small;
                     horizontal-alignment: center;
+                }
+            }
+            // What to do next, when there is nothing more pressing to say.
+            if root.suggestion != "" && root.message == "" && root.busy == "" && !root.replay.on: Rectangle {
+                x: root.pad + Theme.px(118);
+                width: min(advice.preferred-width + Theme.px(28), root.width * 0.55 - self.x);
+                height: Theme.px(30);
+                border-radius: self.height / 2;
+                background: Theme.mint.with-alpha(0.1);
+                border-width: 1px;
+                border-color: Theme.mint.with-alpha(0.35);
+                accessible-role: text;
+                accessible-label: "Suggestion: " + root.suggestion;
+                advice := Label {
+                    x: Theme.px(14);
+                    width: parent.width - 2 * self.x;
+                    height: parent.height;
+                    text: root.suggestion;
+                    font-size: Theme.small;
+                    font-weight: 500;
                 }
             }
             // Work that takes a moment. During a replay its own bar says so.

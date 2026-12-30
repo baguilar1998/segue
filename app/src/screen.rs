@@ -20,6 +20,7 @@ use slint::{
 use crate::clock;
 use crate::pointer::{self, JogHold};
 use crate::steady::Steady;
+use crate::suggest::suggest;
 use crate::wave::{self, Zoom};
 
 mod ui {
@@ -416,6 +417,16 @@ impl Screen {
         if inner.mixer.borrow().as_ref() != Some(mixer) {
             inner.show_mixer(mixer);
             *inner.mixer.borrow_mut() = Some(mixer.clone());
+        }
+        // A replay needs no advice.
+        let suggestion = if status.replay.is_none() {
+            inner.suggestion(decks, mixer)
+        } else {
+            None
+        };
+        let suggestion = suggestion.unwrap_or_default();
+        if inner.ui.get_suggestion() != suggestion.as_str() {
+            inner.ui.set_suggestion(suggestion.into());
         }
         let replay = inner.replay_now(status, now);
         if inner.ui.get_replay() != replay {
@@ -851,6 +862,12 @@ impl Inner {
                 },
             );
         }
+    }
+
+    fn suggestion(&self, decks: &[DeckView; 2], mixer: &MixerView) -> Option<String> {
+        let tracks = self.sides.each_ref().map(|s| s.borrow().track.clone());
+        let deck = |i: usize| Some((tracks[i].as_deref()?, &decks[i]));
+        suggest([deck(0), deck(1)], mixer.crossfader)
     }
 
     fn show_mixer(&self, m: &MixerView) {
