@@ -1,0 +1,517 @@
+import { ListView } from "std-widgets.slint";
+import { Hands, Line, MixLine, Theme } from "theme.slint";
+import { Choices, FocusRing, Key3D, Label, Pill, Press, Well } from "parts.slint";
+
+component LoadButton inherits Press {
+    in property <int> deck;
+    // Its deck is playing, so pressing it only says why it can't load.
+    in property <bool> busy;
+    height: self.width;
+    Key3D {
+        down: root.down;
+        hover: root.hover && !root.busy;
+        flat: root.busy;
+        Label {
+            accessible-role: none;
+            text: root.deck;
+            color: root.busy ? Theme.soft : Theme.deck(root.deck);
+            font-size: Theme.small;
+            font-weight: 600;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+// How far down a list is, and a way to get elsewhere quickly.
+component Scrollbar inherits Rectangle {
+    in property <length> all;
+    in property <length> page;
+    in property <length> at;
+    callback moved(at: length);
+    property <length> run: root.height - Theme.px(8) - thumb.height;
+    property <length> grabbed;
+    width: Theme.px(12);
+    thumb := Rectangle {
+        x: Theme.px(3);
+        width: Theme.px(5);
+        border-radius: self.width / 2;
+        height: max(Theme.px(28), (root.height - Theme.px(8)) * root.page / root.all);
+        y: Theme.px(4) + root.run * clamp(root.at / max(1px, root.all - root.page), 0, 1);
+        background: touch.has-hover || touch.pressed ? #6d7977 : #3a4342;
+    }
+    function go(y: length) {
+        root.moved((root.all - root.page) * clamp((y - root.grabbed - Theme.px(4)) / root.run, 0, 1));
+    }
+    touch := TouchArea {
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                root.grabbed = self.mouse-y >= thumb.y && self.mouse-y <= thumb.y + thumb.height ? self.mouse-y - thumb.y : thumb.height / 2;
+                root.go(self.mouse-y);
+            }
+        }
+        moved => { if (self.pressed) { root.go(self.mouse-y); } }
+    }
+}
+
+component Heading inherits Label {
+    color: Theme.soft;
+    font-size: Theme.small;
+}
+
+component Empty inherits VerticalLayout {
+    in property <string> title;
+    in property <string> help;
+    alignment: center;
+    spacing: Theme.px(4);
+    Label { text: root.title; font-size: Theme.pt(16); font-weight: 600; horizontal-alignment: center; }
+    Label { text: root.help; color: Theme.soft; horizontal-alignment: center; }
+}
+
+// A list with headings, a chosen row and keys to move it.
+component Table inherits Well {
+    in property <int> count;
+    in property <string> label;
+    in property <length> list-height;
+    in-out property <int> chosen: -1;
+    in-out property <length> list-y;
+    out property <length> head-height: Theme.px(28);
+    out property <length> row-height: Theme.px(32);
+    out property <length> side: Theme.px(16);
+    out property <length> gap: Theme.px(18);
+    callback entered(row: int);
+    callback renamed(row: int);
+    border-radius: Theme.px(14);
+    clip: true;
+
+    public function choose(row: int) {
+        if (root.count <= 0) { return; }
+        root.chosen = clamp(row, 0, root.count - 1);
+        // Before the window has a size there is no view to scroll.
+        if (root.list-height < root.row-height) { return; }
+        if (root.chosen * root.row-height < -root.list-y) {
+            root.list-y = -root.chosen * root.row-height;
+        } else if ((root.chosen + 1) * root.row-height > root.list-height - root.list-y) {
+            root.list-y = root.list-height - (root.chosen + 1) * root.row-height;
+        }
+    }
+
+    Rectangle { y: 0; height: root.head-height; background: #171b1b; }
+    keys := FocusScope {
+        y: root.head-height;
+        height: parent.height - self.y;
+        enabled: root.visible && root.count > 0;
+        focus-on-click: false;
+        accessible-role: AccessibleRole.list;
+        accessible-label: root.label;
+        key-pressed(e) => {
+            if (e.text == Key.DownArrow) { root.choose(root.chosen + 1); return accept; }
+            if (e.text == Key.UpArrow) { root.choose(root.chosen - 1); return accept; }
+            if (e.text == Key.PageDown) { root.choose(root.chosen + 10); return accept; }
+            if (e.text == Key.PageUp) { root.choose(root.chosen - 10); return accept; }
+            if (e.text == Key.Return && root.chosen >= 0) { root.entered(root.chosen); return accept; }
+            if (e.text == Key.F2 && root.chosen >= 0) { root.renamed(root.chosen); return accept; }
+            reject
+        }
+    }
+    @children
+    FocusRing { shown: keys.has-focus; radius: Theme.px(14); away: -2px; }
+}
+
+component RowBack inherits TouchArea {
+    in property <bool> chosen;
+    in property <length> side;
+    Rectangle { background: root.chosen ? #232a2a : root.has-hover ? #161a1a : transparent; }
+    Rectangle { y: parent.height - 1px; height: 1px; x: root.side; width: parent.width - 2 * self.x; background: #1b2020; }
+}
+
+component TrackTable inherits Table {
+    in property <[Line]> lines;
+    in property <bool> searching;
+    in property <bool> one-busy;
+    in property <bool> two-busy;
+    label: "Tracks";
+    list-height: list.height;
+    entered(i) => { Hands.load-free(i); }
+
+    // Columns, from the right.
+    property <length> load-width: Theme.px(66);
+    property <length> length-width: Theme.px(56);
+    property <length> key-width: Theme.px(46);
+    property <length> bpm-width: Theme.px(56);
+    property <length> load-x: root.width - root.side - root.load-width;
+    property <length> length-x: root.load-x - root.gap - root.length-width;
+    property <length> key-x: root.length-x - root.gap - root.key-width;
+    property <length> bpm-x: root.key-x - root.gap - root.bpm-width;
+    property <length> title-width: floor((root.bpm-x - root.side - 2 * root.gap) * 0.56 / 1px) * 1px;
+    property <length> artist-x: root.side + root.title-width + root.gap;
+    property <length> artist-width: root.bpm-x - root.gap - root.artist-x;
+
+    Rectangle {
+        y: 0;
+        height: root.head-height;
+        Heading { x: root.side; height: parent.height; text: "Title"; }
+        Heading { x: root.artist-x; height: parent.height; text: "Artist"; }
+        Heading { x: root.bpm-x; width: root.bpm-width; height: parent.height; text: "BPM"; horizontal-alignment: right; }
+        Heading { x: root.key-x; height: parent.height; text: "Key"; }
+        Heading { x: root.length-x; width: root.length-width; height: parent.height; text: "Length"; horizontal-alignment: right; }
+        Heading { x: root.load-x; width: root.load-width; height: parent.height; text: "Load"; horizontal-alignment: center; }
+    }
+    list := ListView {
+        y: root.head-height;
+        height: parent.height - self.y;
+        content-y <=> root.list-y;
+        vertical-scrollbar-policy: always-off;
+        horizontal-scrollbar-policy: always-off;
+        mouse-drag-pan-enabled: false;
+        for line[i] in root.lines: row := Rectangle {
+            property <bool> usable: line.note == "";
+            height: root.row-height;
+            accessible-role: list-item;
+            accessible-label: line.title + ", " + line.artist + (line.note != "" ? ", " + line.note : "");
+            accessible-item-selected: i == root.chosen;
+            accessible-action-default => { Hands.load-free(i); }
+            RowBack {
+                chosen: i == root.chosen;
+                side: root.side;
+                clicked => { root.chosen = i; }
+                double-clicked => { if (row.usable) { Hands.load-free(i); } }
+            }
+            Label {
+                x: root.side; width: root.title-width; height: parent.height;
+                text: line.title;
+                font-weight: 500;
+                color: row.usable ? Theme.ink : Theme.soft;
+            }
+            Label { x: root.artist-x; width: root.artist-width; height: parent.height; text: line.artist; color: Theme.soft; }
+            if row.usable: Label { x: root.bpm-x; width: root.bpm-width; height: parent.height; text: line.bpm; horizontal-alignment: right; }
+            if row.usable: Label { x: root.key-x; width: root.key-width; height: parent.height; text: line.key; }
+            if row.usable: Label { x: root.length-x; width: root.length-width; height: parent.height; text: line.length; horizontal-alignment: right; color: Theme.soft; }
+            if !row.usable: Label {
+                x: root.bpm-x; width: parent.width - root.side - self.x; height: parent.height;
+                text: line.note;
+                color: Theme.coral;
+                font-size: Theme.small;
+                horizontal-alignment: right;
+            }
+            if row.usable: LoadButton {
+                x: root.load-x + root.load-width / 2 - self.width - Theme.px(3);
+                width: Theme.px(26);
+                deck: 1; busy: root.one-busy || Theme.replaying;
+                label: "Load " + line.title + " to deck 1";
+                clicked => { root.chosen = i; Hands.load(1, i); }
+            }
+            if row.usable: LoadButton {
+                x: root.load-x + root.load-width / 2 + Theme.px(3);
+                width: Theme.px(26);
+                deck: 2; busy: root.two-busy || Theme.replaying;
+                label: "Load " + line.title + " to deck 2";
+                clicked => { root.chosen = i; Hands.load(2, i); }
+            }
+        }
+    }
+    if root.count * root.row-height > list.height: Scrollbar {
+        x: parent.width - self.width;
+        y: root.head-height;
+        height: parent.height - self.y;
+        all: root.count * root.row-height;
+        page: list.height;
+        at: -root.list-y;
+        moved(at) => { root.list-y = -at; }
+    }
+    if root.count == 0: Empty {
+        y: root.head-height;
+        height: parent.height - self.y;
+        title: root.searching ? "No track matches" : "No music yet";
+        help: root.searching ? "Clear the search to see every track." : "Add a folder to see its tracks here. Your files stay where they are.";
+    }
+}
+
+component MixTable inherits Table {
+    in property <[MixLine]> mixes;
+    in-out property <int> editing: -1;
+    callback done-typing();
+    label: "Mixes";
+    list-height: list.height;
+    entered(i) => { Hands.replay(i); }
+    renamed(i) => { root.editing = i; }
+
+    property <length> replay-width: Theme.px(84);
+    property <length> length-width: Theme.px(64);
+    property <length> when-width: Theme.px(150);
+    property <length> replay-x: root.width - root.side - root.replay-width;
+    property <length> length-x: root.replay-x - root.gap - root.length-width;
+    property <length> when-x: root.length-x - root.gap - root.when-width;
+    property <length> title-width: floor((root.when-x - root.side - 2 * root.gap) * 0.4 / 1px) * 1px;
+    property <length> tracks-x: root.side + root.title-width + root.gap;
+    property <length> tracks-width: root.when-x - root.gap - root.tracks-x;
+
+    function finish(row: int, title: string, old: string) {
+        if (root.editing == row) {
+            root.editing = -1;
+            if (title != "" && title != old) { Hands.rename-mix(row, title); }
+        }
+    }
+
+    Rectangle {
+        y: 0;
+        height: root.head-height;
+        Heading { x: root.side; height: parent.height; text: "Title"; }
+        Heading { x: root.tracks-x; height: parent.height; text: "Tracks played"; }
+        Heading { x: root.when-x; height: parent.height; text: "Recorded"; }
+        Heading { x: root.length-x; width: root.length-width; height: parent.height; text: "Length"; horizontal-alignment: right; }
+    }
+    list := ListView {
+        y: root.head-height;
+        height: parent.height - self.y;
+        content-y <=> root.list-y;
+        vertical-scrollbar-policy: always-off;
+        horizontal-scrollbar-policy: always-off;
+        mouse-drag-pan-enabled: false;
+        for mix[i] in root.mixes: row := Rectangle {
+            height: root.row-height;
+            accessible-role: list-item;
+            accessible-label: mix.title + ", " + mix.when + ", " + mix.length;
+            accessible-item-selected: i == root.chosen;
+            accessible-action-default => { Hands.replay(i); }
+            property <length> name-width: min(measure.preferred-width, root.title-width - Theme.px(30));
+            back := RowBack {
+                chosen: i == root.chosen;
+                side: root.side;
+                clicked => { root.chosen = i; }
+                double-clicked => { Hands.replay(i); }
+            }
+            measure := Label { visible: false; text: mix.title; font-weight: 500; }
+            if root.editing != i: Label {
+                x: root.side;
+                width: row.name-width;
+                height: parent.height;
+                text: mix.title;
+                font-weight: 500;
+            }
+            if root.editing != i: pen := Press {
+                x: root.side + row.name-width + Theme.px(4);
+                width: Theme.px(26);
+                height: self.width;
+                label: "Rename " + mix.title;
+                opacity: self.hover ? 1 : back.has-hover || i == root.chosen ? 0.7 : 0;
+                clicked => { root.chosen = i; root.editing = i; }
+                Path {
+                    width: Theme.px(12); height: self.width;
+                    viewbox-width: 24; viewbox-height: 24;
+                    stroke: Theme.ink;
+                    stroke-width: Theme.px(1.4);
+                    stroke-line-cap: round;
+                    stroke-line-join: round;
+                    commands: "M3 21l1.2-5L16.5 3.7a1.8 1.8 0 0 1 2.6 0l1.2 1.2a1.8 1.8 0 0 1 0 2.6L8 19.8z M14 6.2l3.8 3.8";
+                }
+            }
+            if root.editing == i: Rectangle {
+                x: root.side - Theme.px(8);
+                width: root.title-width;
+                height: Theme.px(26);
+                border-radius: Theme.px(7);
+                background: #070909;
+                border-width: 1.5px;
+                border-color: Theme.mint;
+                TextInput {
+                    x: Theme.px(8);
+                    width: parent.width - 2 * self.x;
+                    height: parent.height;
+                    vertical-alignment: center;
+                    single-line: true;
+                    text: mix.title;
+                    color: Theme.ink;
+                    font-size: Theme.body;
+                    font-weight: 500;
+                    selection-background-color: #2f6b4b;
+                    selection-foreground-color: Theme.ink;
+                    accessible-role: text-input;
+                    accessible-label: "Title of the mix";
+                    init => { self.focus(); self.select-all(); }
+                    accepted => { root.finish(i, self.text, mix.title); root.done-typing(); }
+                    changed has-focus => { if (!self.has-focus) { root.finish(i, self.text, mix.title); } }
+                    key-pressed(e) => {
+                        if (e.text == Key.Escape) {
+                            root.editing = -1;
+                            root.done-typing();
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+            }
+            Label { x: root.tracks-x; width: root.tracks-width; height: parent.height; text: mix.tracks; color: Theme.soft; }
+            Label { x: root.when-x; width: root.when-width; height: parent.height; text: mix.when; color: Theme.soft; }
+            Label { x: root.length-x; width: root.length-width; height: parent.height; text: mix.length; horizontal-alignment: right; }
+            Pill {
+                x: root.replay-x + root.replay-width - self.width;
+                width: min(self.preferred-width, root.replay-width);
+                height: Theme.px(26);
+                text: "Replay";
+                label: "Replay " + mix.title;
+                clicked => { root.chosen = i; Hands.replay(i); }
+            }
+        }
+    }
+    if root.count * root.row-height > list.height: Scrollbar {
+        x: parent.width - self.width;
+        y: root.head-height;
+        height: parent.height - self.y;
+        all: root.count * root.row-height;
+        page: list.height;
+        at: -root.list-y;
+        moved(at) => { root.list-y = -at; }
+    }
+    if root.count == 0: Empty {
+        y: root.head-height;
+        height: parent.height - self.y;
+        title: "No saved mixes yet";
+        help: "Press Record at the top right, mix, then press it again. Your mix appears here, ready to replay.";
+    }
+}
+
+export component Library inherits Rectangle {
+    in property <[Line]> lines;
+    in property <int> line-count;
+    in property <[MixLine]> mixes;
+    in property <int> mix-count;
+    in property <string> summary;
+    // Something the DJ has to know, such as why a track didn't load.
+    in property <string> notice;
+    in property <bool> one-busy;
+    in property <bool> two-busy;
+    in-out property <int> tab;
+    out property <bool> typing: search.has-focus;
+    out property <int> chosen: track-table.chosen;
+    // Give the keyboard back to the decks.
+    callback done-typing();
+
+    property <length> bar-height: Theme.px(34);
+
+    public function to-top() { track-table.list-y = 0; track-table.chosen = -1; }
+    public function move-selection(by: int) {
+        if (root.tab == 0) {
+            track-table.choose(track-table.chosen < 0 ? 0 : track-table.chosen + by);
+        } else {
+            mix-table.choose(mix-table.chosen < 0 ? 0 : mix-table.chosen + by);
+        }
+    }
+
+    Rectangle {
+        y: 0;
+        height: root.bar-height;
+        tabs := Choices {
+            x: 0;
+            width: Theme.px(156);
+            height: parent.height;
+            items: ["Tracks", "Mixes"];
+            even: true;
+            current: root.tab;
+            says: "Show";
+            picked(i) => { root.tab = i; Hands.tab-changed(); }
+        }
+        field := Well {
+            x: tabs.width + Theme.px(10);
+            visible: root.tab == 0;
+            width: min(Theme.px(280), root.width * 0.26);
+            height: parent.height;
+            border-radius: self.height / 2;
+            Path {
+                x: Theme.px(13);
+                width: Theme.px(13);
+                height: self.width;
+                viewbox-width: 24; viewbox-height: 24;
+                stroke: Theme.soft;
+                stroke-width: Theme.px(1.7);
+                stroke-line-cap: round;
+                commands: "M17 10a7 7 0 1 1 -14 0a7 7 0 1 1 14 0 M15.5 15.5l6 6";
+            }
+            Label {
+                x: search.x;
+                visible: search.text == "";
+                text: "Search tracks";
+                color: Theme.soft;
+            }
+            search := TextInput {
+                x: Theme.px(35);
+                width: parent.width - self.x - clear.width - Theme.px(6);
+                height: parent.height;
+                enabled: root.tab == 0;
+                vertical-alignment: center;
+                single-line: true;
+                color: Theme.ink;
+                font-size: Theme.body;
+                selection-background-color: #2f6b4b;
+                selection-foreground-color: Theme.ink;
+                accessible-role: text-input;
+                accessible-label: "Search tracks";
+                edited => { Hands.search(self.text); }
+                accepted => { root.done-typing(); }
+                key-pressed(e) => {
+                    if (e.text == Key.Escape) {
+                        self.text = "";
+                        Hands.search("");
+                        root.done-typing();
+                        return accept;
+                    }
+                    reject
+                }
+            }
+            clear := Press {
+                x: parent.width - self.width - Theme.px(4);
+                width: Theme.px(26);
+                height: self.width;
+                visible: search.text != "";
+                enabled: self.visible;
+                label: "Clear the search";
+                clicked => { search.text = ""; Hands.search(""); }
+                Path {
+                    width: Theme.px(9); height: self.width;
+                    viewbox-width: 10; viewbox-height: 10;
+                    stroke: clear.hover ? Theme.ink : Theme.soft;
+                    stroke-width: Theme.px(1.6);
+                    stroke-line-cap: round;
+                    commands: "M1 1l8 8M9 1l-8 8";
+                }
+            }
+            FocusRing { shown: search.has-focus; radius: parent.height / 2; away: 0px; }
+        }
+        Label {
+            x: (root.tab == 0 ? field.x + field.width : tabs.width) + Theme.px(16);
+            width: add.x - self.x - Theme.px(16);
+            height: parent.height;
+            text: root.notice != "" ? root.notice : root.summary;
+            color: root.notice != "" ? Theme.coral : Theme.soft;
+        }
+        add := Pill {
+            x: parent.width - self.width;
+            width: self.preferred-width;
+            height: parent.height;
+            side: Theme.px(16);
+            visible: root.tab == 0;
+            enabled: self.visible;
+            text: "Add folder";
+            label: "Add a folder of music";
+            clicked => { Hands.add-folder(); }
+        }
+    }
+
+    track-table := TrackTable {
+        visible: root.tab == 0;
+        y: root.bar-height + Theme.px(8);
+        height: root.height - self.y;
+        lines: root.lines;
+        count: root.line-count;
+        searching: search.text != "";
+        one-busy: root.one-busy;
+        two-busy: root.two-busy;
+    }
+    mix-table := MixTable {
+        visible: root.tab == 1;
+        y: root.bar-height + Theme.px(8);
+        height: root.height - self.y;
+        mixes: root.mixes;
+        count: root.mix-count;
+        done-typing => { root.done-typing(); }
+    }
+}

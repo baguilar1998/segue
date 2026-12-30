@@ -1,0 +1,13 @@
+[package]
+name = "segue-booth"
+description = "Runs a practice session: playing, recording, replaying and taking over"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+opendj-engine.workspace = true
+segue-mixes.workspace = true
+segue-mixlog.workspace = true
+segue-player.workspace = true

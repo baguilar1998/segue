@@ -1,0 +1,372 @@
+import { DeckControls, DeckNow, Hands, Move, Pad, Theme, TrackText } from "theme.slint";
+import { Choices, Key3D, Label, Lamp, Panel, Pill, Press, RoundButton, Well } from "parts.slint";
+import { Fader } from "dials.slint";
+import { Jog } from "jog.slint";
+import { Overview } from "wave.slint";
+
+// A number with its name underneath, at the right of a deck's heading.
+component Figure inherits Rectangle {
+    in property <string> value;
+    in property <string> name;
+    in property <bool> large;
+    Label {
+        // Larger digits hang lower, so they move down to share a baseline.
+        x: 0; y: root.large ? Theme.pt(25 - 16) * 0.22 : 0px;
+        width: root.width;
+        height: Theme.px(26);
+        text: root.value;
+        font-size: root.large ? Theme.pt(25) : Theme.pt(16);
+        font-weight: 600;
+        horizontal-alignment: right;
+        vertical-alignment: bottom;
+    }
+    Label {
+        x: 0; y: Theme.px(26);
+        width: root.width;
+        height: root.height - self.y;
+        text: root.name;
+        color: Theme.soft;
+        font-size: Theme.small;
+        horizontal-alignment: right;
+    }
+}
+
+component HotCue inherits Press {
+    in property <int> number;
+    in property <bool> set;
+    in property <string> at;
+    in property <color> tint;
+    radius: Theme.px(9);
+    at-once: true;
+    opacity: root.enabled ? 1 : 0.4;
+    accessible-description: root.set ? "Right-click to clear" : "";
+    look := Key3D {
+        border-radius: Theme.px(9);
+        down: root.down;
+        hover: root.hover;
+        flat: root.locked;
+        Label {
+            x: Theme.px(8); y: Theme.px(4);
+            height: Theme.px(18);
+            accessible-role: none;
+            text: root.number;
+            font-size: Theme.small;
+            font-weight: 600;
+            color: root.set ? Theme.ink : Theme.soft;
+        }
+        Lamp {
+            x: parent.width - self.width - Theme.px(9);
+            y: Theme.px(9);
+            on: root.set;
+            glow: root.tint;
+        }
+        Label {
+            x: Theme.px(8); y: parent.height - self.height - Theme.px(3);
+            width: parent.width - 2 * self.x;
+            height: Theme.px(18);
+            accessible-role: none;
+            text: root.set ? root.at : "Set";
+            font-size: Theme.small;
+            color: root.set ? Theme.ink : Theme.faint;
+        }
+    }
+}
+
+component PlayButton inherits Press {
+    height: self.width;
+    at-once: true;
+    opacity: root.enabled ? 1 : 0.4;
+    Key3D {
+        down: root.down;
+        hover: root.hover;
+        flat: root.locked;
+        if root.on: Rectangle {
+            border-radius: self.width / 2;
+            background: root.locked ? @linear-gradient(180deg, #4fae7c 0%, #4fae7c 100%) : root.hover ? @linear-gradient(180deg, #64d899 0%, #a4f6c7 100%) : @linear-gradient(180deg, #55ca8b 0%, #92f0bb 100%);
+            border-width: 2px;
+            border-color: #0c0e0e;
+            drop-shadow-blur: Theme.px(18);
+            drop-shadow-color: root.locked ? transparent : #6fe0a240;
+        }
+        if !root.on: Path {
+            x: (parent.width - self.width) / 2 + parent.width * 0.03;
+            width: parent.width * 0.34;
+            height: self.width;
+            viewbox-width: 24; viewbox-height: 24;
+            fill: Theme.ink;
+            commands: "M5 3.6 v16.8 a1 1 0 0 0 1.5 0.87 l14.4 -8.4 a1 1 0 0 0 0 -1.74 l-14.4 -8.4 a1 1 0 0 0 -1.5 0.87 z";
+        }
+        if root.on: Rectangle {
+            property <length> bar: round(parent.width / 1px * 0.09) * 1px;
+            width: 3 * self.bar;
+            height: parent.height * 0.32;
+            Rectangle { x: 0; width: parent.bar; border-radius: 1.5px; background: Theme.on-mint; }
+            Rectangle { x: 2 * parent.bar; width: parent.bar; border-radius: 1.5px; background: Theme.on-mint; }
+        }
+    }
+}
+
+export component Deck inherits Panel {
+    in property <int> deck;
+    in property <TrackText> track;
+    in property <DeckControls> controls;
+    in property <DeckNow> now;
+    in property <[Pad]> pads;
+    in property <image> overview-ahead;
+    in property <image> overview-played;
+    in property <[string]> loop-sizes;
+    out property <length> overview-width: overview.width;
+    out property <length> overview-height: overview.wave-height;
+
+    property <color> tint: Theme.deck(root.deck);
+    property <string> who: "Deck " + root.deck;
+    property <length> pad: Theme.px(14);
+    property <length> inner: root.width - 2 * root.pad;
+    property <length> gap: Theme.px(14);
+    property <length> body-y: root.pad + Theme.px(44) + Theme.px(10) + Theme.px(48) + Theme.px(12);
+    property <length> body-height: root.height - root.body-y - root.pad;
+    property <length> tempo-width: Theme.px(46);
+    property <length> jog-width: min(root.body-height, root.inner * 0.42);
+    property <length> middle-x: root.pad + root.jog-width + root.gap;
+    property <length> middle-width: root.width - root.pad - root.tempo-width - root.gap - root.middle-x;
+
+    function move(what: Move, value: float) { Hands.deck(root.deck, what, value); }
+
+    // The heading.
+    Rectangle {
+        x: root.pad;
+        y: root.pad;
+        width: root.inner;
+        height: Theme.px(44);
+        ring := Rectangle {
+            x: 0;
+            width: Theme.px(38);
+            height: self.width;
+            border-radius: self.width / 2;
+            background: Theme.well;
+            border-width: 2px;
+            border-color: root.tint;
+            Label { text: root.deck; color: root.tint; font-size: Theme.pt(17); font-weight: 600; horizontal-alignment: center; }
+        }
+        property <length> text-x: ring.width + Theme.px(12);
+        property <length> figures: root.track.loaded ? bpm.width + time.width + key.width + 3 * Theme.px(14) : 0px;
+        Label {
+            x: parent.text-x; y: 0;
+            width: parent.width - self.x - parent.figures;
+            height: Theme.px(26);
+            vertical-alignment: bottom;
+            text: root.track.loaded ? root.track.title : "No track";
+            font-size: Theme.pt(16);
+            font-weight: 600;
+            color: root.track.loaded ? Theme.ink : Theme.soft;
+        }
+        Label {
+            x: parent.text-x; y: Theme.px(26);
+            width: parent.width - self.x - parent.figures;
+            height: parent.height - self.y;
+            text: root.track.loaded ? root.track.artist : "Load one from the list below";
+            font-size: Theme.small;
+            color: Theme.soft;
+        }
+        key := Figure {
+            visible: root.track.loaded;
+            x: time.x - Theme.px(14) - self.width;
+            width: Theme.px(34);
+            value: root.track.key == "" ? "-" : root.track.key;
+            name: "Key";
+        }
+        time := Figure {
+            visible: root.track.loaded;
+            x: bpm.x - Theme.px(14) - self.width;
+            // Room for the hours of a long track.
+            width: Theme.px(root.now.elapsed.character-count > 5 ? 70 : 54);
+            value: root.now.elapsed;
+            name: root.now.remaining;
+        }
+        bpm := Figure {
+            visible: root.track.loaded;
+            x: parent.width - self.width;
+            width: Theme.px(74);
+            large: true;
+            value: root.controls.bpm;
+            name: "BPM";
+        }
+    }
+
+    // The whole track.
+    Well {
+        x: root.pad;
+        y: root.pad + Theme.px(54);
+        width: root.inner;
+        height: Theme.px(48);
+        border-radius: Theme.px(10);
+        overview := Overview {
+            x: Theme.px(8);
+            y: Theme.px(3);
+            width: parent.width - 2 * self.x;
+            height: parent.height - Theme.px(6);
+            deck: root.deck;
+            loaded: root.track.loaded;
+            ahead: root.overview-ahead;
+            played: root.overview-played;
+            pads: root.pads;
+            now: root.now;
+        }
+    }
+
+    Jog {
+        x: root.pad;
+        y: root.body-y + (root.body-height - self.height) / 2;
+        width: root.jog-width;
+        deck: root.deck;
+        enabled: root.track.loaded;
+        held: root.controls.touched;
+        turned: root.now.angle;
+        bar: root.now.bar;
+    }
+
+    // Hot cues, loops and the transport.
+    Rectangle {
+        x: root.middle-x;
+        y: root.body-y;
+        width: root.middle-width;
+        height: root.body-height;
+        property <length> between: Theme.px(7);
+        property <length> cell: floor((self.width - 3 * self.between) / 4 / 1px) * 1px;
+        property <length> transport-size: Theme.px(56);
+        property <length> loop-height: Theme.px(34);
+        property <length> room: self.height - self.transport-size - self.loop-height;
+        property <length> cell-height: min(Theme.px(46), (self.room - self.between - 2 * Theme.px(10)) / 2);
+        property <length> cues-height: 2 * self.cell-height + self.between;
+        property <length> spare: (self.room - self.cues-height) / 2;
+
+        for pad[i] in root.pads: HotCue {
+            x: mod(i, 4) * (parent.cell + parent.between);
+            y: floor(i / 4) * (parent.cell-height + parent.between);
+            width: mod(i, 4) == 3 ? parent.width - self.x : parent.cell;
+            height: parent.cell-height;
+            number: i + 1;
+            locked: Theme.replaying;
+            enabled: root.track.loaded;
+            set: pad.set;
+            at: pad.at;
+            tint: root.tint;
+            label: root.who + " hot cue " + (i + 1) + (pad.set ? " at " + pad.at : ", empty");
+            clicked => { root.move(Move.hot-cue, i + 1); }
+            other-clicked => { if (pad.set) { root.move(Move.hot-cue-clear, i + 1); } }
+        }
+        Label {
+            x: 0;
+            y: parent.cues-height + parent.spare;
+            width: loop.x;
+            height: parent.loop-height;
+            text: "Loop";
+            font-size: Theme.small;
+            color: Theme.soft;
+        }
+        loop := Choices {
+            x: Theme.px(36);
+            y: parent.cues-height + parent.spare;
+            width: parent.width - self.x;
+            height: parent.loop-height;
+            items: root.loop-sizes;
+            current: root.controls.loop-size;
+            enabled: root.track.loaded;
+            at-once: true;
+            even: true;
+            locked: Theme.replaying;
+            says: root.who + " loop, beats:";
+            picked(i) => { root.move(Move.loop, i); }
+        }
+        cue := RoundButton {
+            x: 0;
+            y: parent.height - self.height;
+            width: parent.transport-size;
+            enabled: root.track.loaded;
+            text: "Cue";
+            locked: Theme.replaying;
+            text-size: Theme.pt(15);
+            label: root.who + " cue";
+            at-once: true;
+            clicked => { root.move(Move.cue, 1); }
+            let-go => { root.move(Move.cue, 0); }
+        }
+        play := PlayButton {
+            x: cue.width + Theme.px(9);
+            y: parent.height - self.height;
+            width: parent.transport-size;
+            enabled: root.track.loaded;
+            on: root.controls.playing;
+            locked: Theme.replaying;
+            label: root.who + (root.controls.playing ? " pause" : " play");
+            clicked => { root.move(Move.play, root.controls.playing ? 0 : 1); }
+        }
+        property <length> toggles-x: play.x + play.width + Theme.px(12);
+        property <length> toggle-height: Theme.px(26);
+        Pill {
+            x: parent.toggles-x;
+            y: cue.y;
+            width: min(parent.width - self.x, Theme.px(130));
+            height: parent.toggle-height;
+            text: "Key lock";
+            label: root.who + " key lock";
+            lamp: true;
+            locked: Theme.replaying;
+            toggles: true;
+            side: Theme.px(10);
+            on: root.controls.key-lock;
+            clicked => { root.move(Move.key-lock, self.on ? 0 : 1); }
+        }
+        Pill {
+            x: parent.toggles-x;
+            y: parent.height - self.height;
+            width: min(parent.width - self.x, Theme.px(130));
+            height: parent.toggle-height;
+            text: "Quantize";
+            label: root.who + " quantize";
+            lamp: true;
+            locked: Theme.replaying;
+            toggles: true;
+            side: Theme.px(10);
+            on: root.controls.quantize;
+            clicked => { root.move(Move.quantize, self.on ? 0 : 1); }
+        }
+    }
+
+    // Tempo.
+    Rectangle {
+        x: root.width - root.pad - self.width;
+        y: root.body-y;
+        width: root.tempo-width;
+        height: root.body-height;
+        sync := RoundButton {
+            y: 0;
+            width: parent.width;
+            text: "Sync";
+            locked: Theme.replaying;
+            label: root.who + " sync";
+            toggles: true;
+            on: root.controls.sync;
+            clicked => { root.move(Move.sync, self.on ? 0 : 1); }
+        }
+        Fader {
+            y: sync.height + Theme.px(8);
+            height: parent.height - self.y - Theme.px(22);
+            label: root.who + " tempo";
+            says: root.controls.tempo;
+            centre-line: true;
+            value: root.controls.tempo-fader;
+            turned(v) => { root.move(Move.tempo, v); }
+        }
+        Label {
+            x: -Theme.px(6);
+            y: parent.height - self.height;
+            width: parent.width + 2 * Theme.px(6);
+            height: Theme.px(16);
+            text: root.controls.tempo;
+            font-size: Theme.small;
+            color: Theme.soft;
+            horizontal-alignment: center;
+        }
+    }
+}

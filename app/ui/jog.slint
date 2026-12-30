@@ -1,0 +1,93 @@
+import { Hands, Theme } from "theme.slint";
+import { Label } from "parts.slint";
+
+component Disc inherits Rectangle {
+    in property <length> across;
+    width: root.across;
+    height: root.across;
+    border-radius: root.across / 2;
+    // A thin light along the top edge.
+    in property <color> shine: transparent;
+    inner-shadow-offset-y: 1px;
+    inner-shadow-color: root.shine;
+}
+
+// A jog wheel. The middle holds the record and the rim nudges it.
+export component Jog inherits Rectangle {
+    in property <int> deck;
+    in property <bool> enabled;
+    in property <bool> held;
+    in property <angle> turned;
+    in property <string> bar;
+    property <length> unit: root.width / 260;
+    height: self.width;
+
+    accessible-role: groupbox;
+    accessible-label: "Deck " + root.deck + " jog wheel";
+
+    Rectangle {
+        width: 250 * root.unit;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: #090b0b;
+        drop-shadow-offset-y: 7 * root.unit;
+        drop-shadow-blur: 16 * root.unit;
+        drop-shadow-color: #000000a0;
+    }
+    Disc {
+        across: 243 * root.unit;
+        background: @linear-gradient(180deg, #394141 0%, #242a2a 50%, #181c1c 100%);
+        shine: #ffffff20;
+    }
+    for i in 20: Disc {
+        property <angle> at: i * 18deg + root.turned;
+        across: 24 * root.unit;
+        x: root.width / 2 + 102 * root.unit * sin(self.at) - self.width / 2;
+        y: root.height / 2 - 102 * root.unit * cos(self.at) - self.height / 2;
+        background: i != 0 || !root.enabled ? @linear-gradient(180deg, #070909 0%, #353d3d 100%)
+            : root.deck == 1 ? @linear-gradient(180deg, #46a874 0%, #92f0bb 100%)
+            : @linear-gradient(180deg, #aab4b1 0%, #ffffff 100%);
+    }
+    Disc { across: 166 * root.unit; background: #090b0b; }
+    Disc {
+        across: 160 * root.unit;
+        background: root.held ? @linear-gradient(180deg, #3b4545 0%, #202626 100%) : @linear-gradient(180deg, #303737 0%, #181c1c 100%);
+        shine: #ffffff18;
+    }
+    for i in 6: Disc {
+        across: (148 - i * 11) * root.unit;
+        border-width: max(1px, 1.2 * root.unit);
+        border-color: #0d1010a8;
+    }
+    Disc { across: 82 * root.unit; background: #0b0d0d; }
+    Disc {
+        across: 77 * root.unit;
+        background: @linear-gradient(180deg, #2b3232 0%, #191d1d 100%);
+        shine: #ffffff18;
+    }
+    if root.enabled: Label {
+        text: root.bar;
+        font-size: max(11px, 20 * root.unit);
+        font-weight: 600;
+        horizontal-alignment: center;
+    }
+
+    touch := TouchArea {
+        property <bool> down;
+        enabled: root.enabled && !Theme.replaying;
+        mouse-cursor: self.down ? grabbing : self.enabled ? grab : default;
+        property <float> place-x: (self.mouse-x - root.width / 2) / (125 * root.unit);
+        property <float> place-y: (self.mouse-y - root.height / 2) / (125 * root.unit);
+        pointer-event(e) => {
+            if (e.button != PointerEventButton.left) { return; }
+            if (e.kind == PointerEventKind.down) {
+                self.down = true;
+                Hands.jog-down(root.deck, self.place-x, self.place-y);
+            } else if (self.down) {
+                self.down = false;
+                Hands.jog-up(root.deck);
+            }
+        }
+        moved => { if (self.down) { Hands.jog-moved(root.deck, self.place-x, self.place-y); } }
+    }
+}

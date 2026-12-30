@@ -1,5 +1,7 @@
 //! What each move means on openDJ's engine.
 
+use std::sync::Arc;
+
 use opendj_control::{ControlHandle, ControlRegistry};
 use opendj_engine::{
     deck_group, effect_group, effect_unit_group, eq_group, quick_effect_group, AVAILABLE_EFFECTS,
@@ -7,17 +9,22 @@ use opendj_engine::{
 };
 use segue_mixlog::Control;
 
+use crate::monitor::{DeckHandles, MixerHandles, Monitor, Positions};
 use crate::Refusal;
 
 /// Segue has two decks.
 pub(crate) const DECKS: usize = 2;
 /// How far the tempo can move either way.
-const TEMPO_RANGE: f64 = 0.5;
+pub(crate) const TEMPO_RANGE: f64 = 0.5;
+/// Hot cue pads on each deck.
+pub(crate) const HOT_CUES: usize = 8;
 /// Loop lengths in beats.
 const LOOP_SIZES: [f64; 9] = [0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0];
+/// A loop length the engine takes but no pad has.
+const NO_PAD: f64 = 512.0;
 
 /// Segue's names for effects, and openDJ's.
-const EFFECTS: [(&str, &str); 9] = [
+pub(crate) const EFFECTS: [(&str, &str); 9] = [
     ("echo", "Echo"),
     ("reverb", "Reverb"),
     ("trans", "Gate"),
@@ -31,13 +38,27 @@ const EFFECTS: [(&str, &str); 9] = [
 
 struct Deck {
     play: ControlHandle,
+    cue: ControlHandle,
+    hot_cues: [ControlHandle; HOT_CUES],
+    hot_cue_clears: [ControlHandle; HOT_CUES],
+    jump: ControlHandle,
+    touch: ControlHandle,
+    scratch: ControlHandle,
+    listen: ControlHandle,
     /// How long the track is, in seconds. 0 without one. openDJ's own control
     /// for this stops at an hour.
     length: f64,
     playposition: ControlHandle,
     jog: ControlHandle,
     loops: [ControlHandle; LOOP_SIZES.len()],
+    loop_size: ControlHandle,
+    loop_start: ControlHandle,
+    loop_end: ControlHandle,
+    bpm: ControlHandle,
     loop_on: ControlHandle,
+    loop_in: ControlHandle,
+    loop_out: ControlHandle,
+    reloop: ControlHandle,
     loop_exit: ControlHandle,
     rate: ControlHandle,
     sync: ControlHandle,
@@ -60,6 +81,8 @@ pub(crate) struct Controls {
     fx_beats: ControlHandle,
     fx_depth: ControlHandle,
     fx_on: ControlHandle,
+    head_mix: ControlHandle,
+    head_level: ControlHandle,
 }
 
 fn find(registry: &ControlRegistry, group: &str, item: &str) -> Result<ControlHandle, String> {
@@ -80,17 +103,37 @@ impl Controls {
             find(&g, "quantize")?.set_bool(false);
             // Up is faster.
             find(&g, "rate_dir")?.set(1.0);
+            let pads = |what: &str| -> Result<[ControlHandle; HOT_CUES], String> {
+                let all: Result<Vec<_>, _> = (1..=HOT_CUES)
+                    .map(|n| find(&g, &format!("hotcue_{n}_{what}")))
+                    .collect();
+                all?.try_into().map_err(|_| "hot cues".into())
+            };
             let mut loops = Vec::new();
             for beats in LOOP_SIZES {
                 loops.push(find(&g, &format!("beatloop_{beats}_activate"))?);
             }
             Ok(Deck {
                 play: find(&g, "play")?,
+                cue: find(&g, "cue_default")?,
+                hot_cues: pads("activate")?,
+                hot_cue_clears: pads("clear")?,
+                jump: find(&g, "beatjump")?,
+                touch: find(&g, "scratch2_enable")?,
+                scratch: find(&g, "jog_scratch")?,
+                listen: find(&g, "pfl")?,
                 length: 0.0,
                 playposition: find(&g, "playposition")?,
                 jog: find(&g, "jog")?,
                 loops: loops.try_into().map_err(|_| "loop sizes")?,
+                loop_size: find(&g, "beatloop_size")?,
+                loop_start: find(&g, "loop_start_position")?,
+                loop_end: find(&g, "loop_end_position")?,
+                bpm: find(&g, "bpm")?,
                 loop_on: find(&g, "loop_enabled")?,
+                loop_in: find(&g, "loop_in")?,
+                loop_out: find(&g, "loop_out")?,
+                reloop: find(&g, "reloop_toggle")?,
                 loop_exit: find(&g, "reloop_toggle")?,
                 rate: find(&g, "rate")?,
                 sync: find(&g, "sync_enabled")?,
@@ -110,7 +153,12 @@ impl Controls {
         for item in ["fx", "eq", "gain", "tempo"] {
             find("[Controls]", &format!("auto_reset_{item}"))?.set_bool(false);
         }
-        for item in ["bpm_match_on_load", "sync_on_play", "key_match_on_load"] {
+        for item in [
+            "bpm_match_on_load",
+            "sync_on_play",
+            "key_match_on_load",
+            "pfl_on_load",
+        ] {
             find("[Controls]", item)?.set(0.0);
         }
         // Tracks play at the level they were made. Levelling is for later, and
@@ -130,7 +178,59 @@ impl Controls {
             fx_beats: find(&effect, "beats")?,
             fx_depth: find(&effect, "meta")?,
             fx_on: find(&effect, "enabled")?,
+            head_mix: find("[Master]", "headMix")?,
+            head_level: find("[Master]", "headGain")?,
         })
+    }
+
+    /// Read-only handles on everything the screen shows.
+    pub(crate) fn monitor(&self, registry: Arc<ControlRegistry>, positions: Positions) -> Monitor {
+        let deck = |i: usize| {
+            let d = &self.decks[i];
+            let g = deck_group(i);
+            let extra = |item: &str| registry.get(&g, item);
+            DeckHandles {
+                loaded: extra("track_loaded"),
+                play: d.play.clone(),
+                bpm: extra("bpm"),
+                rate: d.rate.clone(),
+                sync: d.sync.clone(),
+                key_lock: d.key_lock.clone(),
+                quantize: d.quantize.clone(),
+                listen: d.listen.clone(),
+                touch: d.touch.clone(),
+                trim: d.trim.clone(),
+                high: d.high.clone(),
+                mid: d.mid.clone(),
+                low: d.low.clone(),
+                filter: d.filter.clone(),
+                volume: d.volume.clone(),
+                level: extra("VuMeter"),
+                cue: extra("cue_point"),
+                loop_on: d.loop_on.clone(),
+                loop_start: extra("loop_start_position"),
+                loop_end: extra("loop_end_position"),
+                hot_cues: std::array::from_fn(|n| {
+                    let item = |what: &str| extra(&format!("hotcue_{}_{what}", n + 1));
+                    (item("enabled"), item("position"))
+                }),
+            }
+        };
+        Monitor {
+            decks: [deck(0), deck(1)],
+            mixer: MixerHandles {
+                crossfader: self.crossfader.clone(),
+                fx_type: self.fx_type.clone(),
+                fx_route: self.fx_route.clone(),
+                fx_beats: self.fx_beats.clone(),
+                fx_depth: self.fx_depth.clone(),
+                fx_on: self.fx_on.clone(),
+                head_mix: self.head_mix.clone(),
+                head_level: self.head_level.clone(),
+                level: registry.get("[Master]", "VuMeter"),
+            },
+            positions,
+        }
     }
 
     /// Notes that a track of `length` seconds is on its way to a deck.
@@ -147,7 +247,9 @@ impl Controls {
         // The log must never hold a value the engine would quietly change.
         let allowed = match c {
             Control::Seek => 0.0..=f64::MAX,
-            Control::Jog => -1e6..=1e6,
+            Control::Jog | Control::Scratch => -1e6..=1e6,
+            Control::Jump => -64.0..=64.0,
+            Control::HotCue | Control::HotCueClear => 1.0..=HOT_CUES as f64,
             Control::Loop => 0.0..=64.0,
             Control::Tempo => 1.0 - TEMPO_RANGE..=1.0 + TEMPO_RANGE,
             Control::FxDeck => 0.0..=DECKS as f64,
@@ -169,14 +271,39 @@ impl Controls {
             Control::FxBeats => self.fx_beats.set(v),
             Control::FxDepth => self.fx_depth.set(v),
             Control::FxOn => switch(&self.fx_on, v)?,
+            Control::HeadMix => self.head_mix.set(v * 2.0 - 1.0),
+            Control::HeadLevel => self.head_level.set(v),
             _ => {
                 let d = &self.decks[deck.ok_or(Refusal::NeedsDeck)?];
                 // openDJ would keep these and do them to the next track.
-                if d.length <= 0.0 && matches!(c, Control::Seek | Control::Jog | Control::Loop) {
+                let needs_track = matches!(
+                    c,
+                    Control::Seek
+                        | Control::Jog
+                        | Control::Scratch
+                        | Control::Jump
+                        | Control::Loop
+                        | Control::LoopIn
+                        | Control::LoopOut
+                        | Control::Reloop
+                        | Control::HotCue
+                        | Control::HotCueClear
+                );
+                if d.length <= 0.0 && needs_track {
                     return Err(Refusal::EmptyDeck);
                 }
                 match c {
                     Control::Play => switch(&d.play, v)?,
+                    Control::Cue => switch(&d.cue, v)?,
+                    Control::HotCue => press(pad(&d.hot_cues, v)?),
+                    Control::HotCueClear => press(pad(&d.hot_cue_clears, v)?),
+                    Control::Jump => d.jump.set(v),
+                    Control::LoopIn => press(&d.loop_in),
+                    Control::LoopOut => press(&d.loop_out),
+                    Control::Reloop => press(&d.reloop),
+                    Control::Touch => switch(&d.touch, v)?,
+                    Control::Scratch => d.scratch.set(d.scratch.get() + v),
+                    Control::Listen => switch(&d.listen, v)?,
                     Control::Seek if v > d.length => return Err(Refusal::OutOfRange),
                     Control::Seek => d.playposition.set(v / d.length),
                     // The engine empties this each step, so turns that arrive
@@ -192,6 +319,13 @@ impl Controls {
                             .iter()
                             .position(|&s| s == v)
                             .ok_or(Refusal::UnknownLoop)?;
+                        // The engine compares pads with the last one pressed,
+                        // which isn't the loop's length if it was marked by
+                        // hand.
+                        if d.loop_on.get_bool() {
+                            let same = (d.loop_beats() - v).abs() < v * 0.02;
+                            d.loop_size.set(if same { v } else { NO_PAD });
+                        }
                         press(&d.loops[i]);
                     }
                     Control::Tempo => d.rate.set((v - 1.0) / TEMPO_RANGE),
@@ -222,6 +356,22 @@ impl Controls {
         self.fx_type.set(number as f64 + 1.0);
         Ok(())
     }
+}
+
+impl Deck {
+    /// How long the loop is, in beats.
+    fn loop_beats(&self) -> f64 {
+        let tempo = 1.0 + self.rate.get() * TEMPO_RANGE;
+        (self.loop_end.get() - self.loop_start.get()) * self.bpm.get() / tempo / 60.0
+    }
+}
+
+/// The pad with this number, counting from 1.
+fn pad(pads: &[ControlHandle], number: f64) -> Result<&ControlHandle, Refusal> {
+    if number.fract() != 0.0 {
+        return Err(Refusal::OutOfRange);
+    }
+    pads.get(number as usize - 1).ok_or(Refusal::OutOfRange)
 }
 
 /// Turns something on with 1 or off with 0.

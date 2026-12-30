@@ -159,6 +159,16 @@ pub fn performance(ids: &[String; 3]) -> Vec<(f64, Action)> {
     s.sweep(Some(1), Trim, (47.2, 47.8), (0.45, 0.52));
     s.deck(50.0, 1, Play, 1.0);
     s.sweep(None, Crossfader, (50.0, 50.1), (1.0, 0.0));
+    // Hot cue, jump, scratch, then stop it with CUE.
+    s.deck(51.0, 1, HotCue, 1.0);
+    s.deck(53.0, 1, HotCue, 1.0);
+    s.deck(54.0, 1, Jump, 4.0);
+    s.deck(55.0, 1, Touch, 1.0);
+    s.sweep(Some(1), Scratch, (55.0, 55.3), (0.0, 4.0));
+    s.sweep(Some(1), Scratch, (55.3, 55.6), (0.0, -4.0));
+    s.deck(55.7, 1, Touch, 0.0);
+    s.deck(58.5, 1, Cue, 1.0);
+    s.deck(58.6, 1, Cue, 0.0);
     s.sweep(Some(1), Volume, (57.0, 59.5), (1.0, 0.0));
     s.finish()
 }

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/mixlog", "crates/player"]
+members = ["app", "crates/booth", "crates/controllers", "crates/library", "crates/mixes", "crates/mixlog", "crates/output", "crates/player"]
 exclude = ["third_party"]
 
 [workspace.package]
@@ -10,7 +10,13 @@ license = "GPL-3.0-or-later"
 repository = "https://github.com/baguilar1998/segue"
 
 [workspace.dependencies]
+segue-booth = { path = "crates/booth" }
+segue-controllers = { path = "crates/controllers" }
+segue-library = { path = "crates/library" }
+segue-mixes = { path = "crates/mixes" }
 segue-mixlog = { path = "crates/mixlog" }
+segue-output = { path = "crates/output" }
+segue-player = { path = "crates/player" }
 blake3 = "1"
 rtrb = "0.4"
 serde = { version = "1", features = ["derive"] }

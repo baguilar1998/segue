@@ -1,0 +1,301 @@
+import {
+    DeckControls, DeckNow, Hands, Line, MixLine, MixerControls, Move, Pad, ReplayNow, Shared, Theme, Tile, TrackText,
+} from "theme.slint";
+import { Label, Lamp, Pill, Well } from "parts.slint";
+import { Lane } from "wave.slint";
+import { Deck } from "deck.slint";
+import { Mixer } from "mixer.slint";
+import { Effects } from "effects.slint";
+import { Library } from "library.slint";
+import { ReplayBar, Working } from "replay.slint";
+
+export { Hands, Move, Shared, Theme }
+
+export component DecksWindow inherits Window {
+    title: "Segue";
+    min-width: 1180px;
+    min-height: 740px;
+    preferred-width: 1440px;
+    preferred-height: 900px;
+    background: @linear-gradient(180deg, #1f2424 0%, #141717 100%);
+    default-font-family: "Helvetica Neue";
+    default-font-size: 13px;
+
+    // Everything about the decks comes in pairs, deck 1 first.
+    in property <[TrackText]> tracks;
+    in property <[DeckControls]> controls;
+    in property <[DeckNow]> now;
+    in property <[Pad]> pads-one;
+    in property <[Pad]> pads-two;
+    in property <[Tile]> tiles-one;
+    in property <[Tile]> tiles-two;
+    in property <image> one-ahead;
+    in property <image> one-played;
+    in property <image> two-ahead;
+    in property <image> two-played;
+    in property <[string]> loop-sizes;
+
+    in property <MixerControls> mixer;
+    in property <[string]> effects;
+    in property <int> main-lamps;
+
+    in property <string> controller;
+    in property <string> output;
+    in property <string> message;
+    in property <bool> recording;
+    in property <string> recorded;
+
+    in property <[Line]> lines;
+    in property <int> line-count;
+    in property <[MixLine]> mixes;
+    in property <int> mix-count;
+    in property <ReplayNow> replay;
+    in property <string> busy;
+    in property <string> summary;
+    in property <string> notice;
+
+    // Sizes the program needs to draw waveforms.
+    out property <length> lane-width: lanes.width;
+    out property <length> lane-height: root.lane;
+    out property <length> overview-width: deck-one.overview-width;
+    out property <length> overview-height: deck-one.overview-height;
+
+    in-out property <int> tab <=> library.tab;
+    out property <int> chosen: library.chosen;
+
+    public function leave-search() { if (library.typing) { keys.focus(); } }
+    public function move-selection(by: int) { library.move-selection(by); }
+    public function list-to-top() { library.to-top(); }
+
+    property <float> scale: clamp(min(root.width / 1440px, root.height / 900px), 0.82, 1.4);
+    property <bool> replaying: root.replay.on;
+    changed replaying => { Theme.replaying = root.replaying; }
+    init => { Theme.scale = root.scale; Theme.replaying = root.replaying; }
+    changed scale => { Theme.scale = root.scale; }
+
+    property <length> pad: Theme.px(14);
+    property <length> gap: Theme.px(10);
+    property <length> inner: root.width - 2 * root.pad;
+    property <length> top-height: Theme.px(50);
+    property <length> bar-height: Theme.px(46);
+    // Taller windows give the waveforms a little of what is left over.
+    property <length> lane: Theme.px(76) + clamp(round((root.height / 1px - 900 * root.scale) * 0.12), 0, 60) * 1px;
+    property <length> rig-height: Theme.px(368);
+    property <length> effects-height: Theme.px(54);
+    property <length> mixer-width: Theme.px(300);
+    property <length> deck-width: floor((root.inner - root.mixer-width - 2 * root.gap) / 2 / 1px) * 1px;
+
+    forward-focus: keys;
+    keys := FocusScope {
+        focus-on-tab-navigation: false;
+        key-pressed(e) => {
+            if (e.text == " " && !library.typing) {
+                if (!e.repeat && root.replaying) { Hands.locked(); }
+                else if (!e.repeat && root.tracks[0].loaded) { Hands.deck(1, Move.play, root.controls[0].playing ? 0 : 1); }
+                return accept;
+            }
+            reject
+        }
+
+        // The top bar.
+        Rectangle {
+            y: 0;
+            height: root.top-height;
+            Label {
+                x: root.pad + Theme.px(4);
+                text: "Segue";
+                font-size: Theme.pt(18);
+                font-weight: 600;
+            }
+            if root.message != "": Rectangle {
+                width: min(told.preferred-width + Theme.px(28), root.width * 0.4);
+                height: Theme.px(30);
+                border-radius: self.height / 2;
+                background: #ff907924;
+                border-width: 1px;
+                border-color: #ff907970;
+                accessible-role: text;
+                accessible-label: root.message;
+                told := Label {
+                    x: Theme.px(14);
+                    width: parent.width - 2 * self.x;
+                    height: parent.height;
+                    text: root.message;
+                    color: #ffb3a3;
+                    font-size: Theme.small;
+                    horizontal-alignment: center;
+                }
+            }
+            // Work that takes a moment. During a replay its own bar says so.
+            if root.message == "" && root.busy != "" && !root.replay.on: Rectangle {
+                width: told-busy.preferred-width + Theme.px(44);
+                height: Theme.px(30);
+                border-radius: self.height / 2;
+                background: #ffffff0d;
+                accessible-role: text;
+                accessible-label: root.busy;
+                Working { x: Theme.px(14); busy: true; }
+                told-busy := Label {
+                    x: Theme.px(34);
+                    height: parent.height;
+                    text: root.busy;
+                    color: Theme.soft;
+                    font-size: Theme.small;
+                }
+            }
+            HorizontalLayout {
+                x: root.width - root.pad - self.width;
+                width: min(self.preferred-width, root.width * 0.42);
+                spacing: Theme.px(18);
+                HorizontalLayout {
+                    spacing: Theme.px(7);
+                    VerticalLayout { alignment: center; Lamp { on: root.controller != ""; } }
+                    Label { text: root.controller == "" ? "No controller" : root.controller; color: Theme.soft; font-size: Theme.small; }
+                }
+                HorizontalLayout {
+                    spacing: Theme.px(7);
+                    VerticalLayout { alignment: center; Lamp { on: root.output != ""; } }
+                    Label { text: root.output == "" ? "No sound output" : root.output; color: Theme.soft; font-size: Theme.small; }
+                    VerticalLayout {
+                        alignment: center;
+                        HorizontalLayout {
+                            spacing: Theme.px(3);
+                            padding-left: Theme.px(3);
+                            for i in 10: Lamp { width: Theme.px(6); on: root.main-lamps > i; glow: i == 9 ? Theme.coral : Theme.mint; }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Pill {
+                        height: Theme.px(32);
+                        side: Theme.px(14);
+                        text: root.recording ? root.recorded : "Record";
+                        label: root.recording ? "Stop recording" : "Record";
+                        lamp: true;
+                        glow: Theme.coral;
+                        toggles: true;
+                        on: root.recording;
+                        clicked => { Hands.record(); }
+                    }
+                }
+            }
+        }
+
+        if root.replay.on: ReplayBar {
+            x: root.pad;
+            y: root.top-height;
+            width: root.inner;
+            height: root.bar-height;
+            now: root.replay;
+            busy: root.busy;
+        }
+
+        // Both waveforms, their beats side by side.
+        lanes := Well {
+            x: root.pad;
+            y: root.top-height + (root.replay.on ? root.bar-height + root.gap : 0px);
+            width: root.inner;
+            height: 2 * root.lane;
+            border-radius: Theme.px(14);
+            clip: true;
+            Lane {
+                x: 0; y: 0;
+                width: parent.width;
+                height: root.lane;
+                deck: 1;
+                loaded: root.tracks[0].loaded;
+                tiles: root.tiles-one;
+                pads: root.pads-one;
+                now: root.now[0];
+            }
+            Lane {
+                x: 0; y: root.lane;
+                width: parent.width;
+                height: root.lane;
+                deck: 2;
+                loaded: root.tracks[1].loaded;
+                tiles: root.tiles-two;
+                pads: root.pads-two;
+                now: root.now[1];
+            }
+            Rectangle {
+                visible: root.tracks[0].loaded || root.tracks[1].loaded;
+                x: floor(parent.width / 2 / 1px) * 1px - 1px;
+                y: root.tracks[0].loaded ? 0px : root.lane;
+                width: 2px;
+                height: root.tracks[0].loaded && root.tracks[1].loaded ? parent.height : root.lane;
+                background: white;
+            }
+        }
+
+        deck-one := Deck {
+            x: root.pad;
+            y: lanes.y + lanes.height + root.gap;
+            width: root.deck-width;
+            height: root.rig-height;
+            deck: 1;
+            track: root.tracks[0];
+            controls: root.controls[0];
+            now: root.now[0];
+            pads: root.pads-one;
+            overview-ahead: root.one-ahead;
+            overview-played: root.one-played;
+            loop-sizes: root.loop-sizes;
+        }
+        Mixer {
+            x: deck-one.x + deck-one.width + root.gap;
+            y: deck-one.y;
+            width: root.width - 2 * self.x;
+            height: root.rig-height;
+            one: root.controls[0];
+            two: root.controls[1];
+            one-now: root.now[0];
+            two-now: root.now[1];
+            controls: root.mixer;
+        }
+        Deck {
+            x: root.width - root.pad - self.width;
+            y: deck-one.y;
+            width: root.deck-width;
+            height: root.rig-height;
+            deck: 2;
+            track: root.tracks[1];
+            controls: root.controls[1];
+            now: root.now[1];
+            pads: root.pads-two;
+            overview-ahead: root.two-ahead;
+            overview-played: root.two-played;
+            loop-sizes: root.loop-sizes;
+        }
+        effects-strip := Effects {
+            x: root.pad;
+            y: deck-one.y + deck-one.height + root.gap;
+            width: root.inner;
+            height: root.effects-height;
+            effects: root.effects;
+            controls: root.mixer;
+        }
+        // While a mix is replayed the controls only show it.
+        if root.replaying: TouchArea {
+            y: lanes.y;
+            height: effects-strip.y + effects-strip.height - self.y;
+            clicked => { Hands.locked(); }
+        }
+        library := Library {
+            x: root.pad;
+            y: effects-strip.y + effects-strip.height + root.gap;
+            width: root.inner;
+            height: root.height - self.y - root.pad;
+            lines: root.lines;
+            line-count: root.line-count;
+            mixes: root.mixes;
+            mix-count: root.mix-count;
+            done-typing => { keys.focus(); }
+            summary: root.summary;
+            notice: root.notice;
+            one-busy: root.controls[0].playing;
+            two-busy: root.controls[1].playing;
+        }
+    }
+}

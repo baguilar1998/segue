@@ -1,0 +1,18 @@
+[package]
+name = "segue-library"
+description = "Finds, analyses and remembers the music on this computer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+opendj-engine.workspace = true
+segue-player.workspace = true
+blake3.workspace = true
+rusqlite = { version = "0.44", features = ["bundled"] }
+unicode-normalization = "0.1"
+
+[dev-dependencies]
+lofty = "0.25"
+tempfile = "3"

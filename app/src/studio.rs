@@ -1,0 +1,634 @@
+//! Joins the decks, the library, the sound card, the controller and the saved
+//! mixes. It knows nothing of the window, so it can be tested without one.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use segue_booth::Booth;
+use segue_controllers::{Connection, Event};
+use segue_library::{Column, Entry, Library, Sort};
+use segue_mixes::{Saved, Shelf};
+use segue_output::Output;
+use segue_player::{DeckView, MixerView, OnDeck, Tracks};
+
+use crate::screen::{MixRow, Replaying, Request, Row, Status, TrackInfo};
+
+/// Every mix is made at this rate, so that any of them can be replayed
+/// whatever sound card is plugged in. It is what most music is sold at.
+pub const SAMPLE_RATE: u32 = 44_100;
+/// Found in the names of the FLX4's sound card and MIDI port.
+const FLX4: &str = "DDJ-FLX4";
+/// How long a problem stays on the screen.
+const SHOW: Duration = Duration::from_secs(8);
+/// Hot cues are saved once they have stayed the same for this long.
+const SETTLE: Duration = Duration::from_millis(600);
+
+type Cues = [Option<f64>; 8];
+
+/// Work that reads whole files, done one at a time and in order.
+enum Fetch {
+    Load {
+        deck: u8,
+        id: i64,
+    },
+    Cues {
+        audio: String,
+        cues: Cues,
+    },
+    Replay {
+        saved: Box<Saved>,
+        from: f64,
+        turn: u64,
+    },
+}
+
+/// What other threads have to tell.
+enum News {
+    Event(Event),
+    Problem(String),
+    Library,
+    Scanning(Option<String>),
+    /// Loading or getting a replay ready has finished.
+    Fetched,
+}
+
+/// What changed since the last look, for the screen.
+#[derive(Default)]
+pub struct Changes {
+    pub rows: Option<Vec<Row>>,
+    pub mixes: Option<Vec<MixRow>>,
+    /// Decks whose track changed, counting from 1.
+    pub tracks: Vec<(u8, Option<Arc<TrackInfo>>)>,
+    /// Steps the browse knob was turned.
+    pub browse: i32,
+    /// Decks whose LOAD button was pressed.
+    pub load: Vec<u8>,
+}
+
+struct Deck {
+    on: Option<OnDeck>,
+    cues: Cues,
+    /// When the cues last changed, if they aren't saved yet.
+    changed: Option<Instant>,
+}
+
+pub struct Studio {
+    // Dropped in this order: the controller and the sound stop first.
+    connection: Option<Connection>,
+    output: Option<Output>,
+    booth: Option<Arc<Booth>>,
+    library: Arc<Library>,
+    fetch: Option<Sender<Fetch>>,
+    look: Option<Sender<PathBuf>>,
+    threads: Vec<JoinHandle<()>>,
+    closing: Arc<AtomicBool>,
+    news: Receiver<News>,
+    tell: Sender<News>,
+
+    search: String,
+    entries: Vec<Entry>,
+    mixes: Vec<Saved>,
+    decks: [Deck; 2],
+    rows_changed: bool,
+    mixes_changed: bool,
+    problem: Option<(String, Instant)>,
+    scanning: Option<String>,
+    fetching: usize,
+    /// Counts replays asked for and stopped, so that one that took a while to
+    /// get ready isn't started after the DJ gave up on it.
+    turn: Arc<AtomicU64>,
+}
+
+impl Studio {
+    /// Opens everything kept in `folder`. Without `hardware` there is no sound
+    /// and no controller.
+    pub fn open(folder: &Path, hardware: bool) -> Result<Self, String> {
+        let library = Arc::new(Library::open(folder).map_err(|e| e.to_string())?);
+        let shelf = Shelf::open(folder).map_err(|e| e.to_string())?;
+        let booth = Arc::new(Booth::open(SAMPLE_RATE, shelf)?);
+        let (tell, news) = mpsc::channel();
+        let closing = Arc::new(AtomicBool::new(false));
+        let turn = Arc::new(AtomicU64::new(0));
+
+        let (fetch, jobs) = mpsc::channel();
+        let fetcher = Fetcher {
+            booth: booth.clone(),
+            library: library.clone(),
+            tell: tell.clone(),
+            turn: turn.clone(),
+            ready: None,
+        };
+        let (look, folders) = mpsc::channel();
+        let looker = Looker {
+            library: library.clone(),
+            tell: tell.clone(),
+            closing: closing.clone(),
+        };
+        let threads = vec![
+            thread("tracks", move || fetcher.run(&jobs))?,
+            thread("library", move || looker.run(&folders))?,
+        ];
+
+        let mut studio = Self {
+            connection: None,
+            output: None,
+            booth: Some(booth.clone()),
+            library,
+            fetch: Some(fetch),
+            look: Some(look),
+            threads,
+            closing,
+            news,
+            tell,
+            search: String::new(),
+            entries: Vec::new(),
+            mixes: Vec::new(),
+            decks: [(); 2].map(|()| Deck {
+                on: None,
+                cues: [None; 8],
+                changed: None,
+            }),
+            rows_changed: true,
+            mixes_changed: true,
+            problem: None,
+            scanning: None,
+            fetching: 0,
+            turn,
+        };
+        if hardware {
+            studio.output = Some(Output::start(SAMPLE_RATE, FLX4, booth.source()));
+            studio.connect(booth);
+        }
+        Ok(studio)
+    }
+
+    fn connect(&mut self, booth: Arc<Booth>) {
+        let tell = self.tell.clone();
+        let monitor = {
+            let booth = booth.clone();
+            move || booth.monitor()
+        };
+        let mut seen = false;
+        self.connection = Some(Connection::open(monitor, move |event| match event {
+            Event::Action(action) => _ = booth.send_from_controller(action),
+            // The first time, the knobs are right and the screen is wrong.
+            Event::Connected if !seen => seen = true,
+            Event::Connected => booth.controller_returned(),
+            other => _ = tell.send(News::Event(other)),
+        }));
+    }
+
+    pub fn booth(&self) -> &Booth {
+        self.booth.as_ref().expect("open until dropped")
+    }
+
+    /// Does what the DJ asked for on the screen.
+    pub fn request(&mut self, request: Request) {
+        let result = match request {
+            Request::Action(action) => {
+                self.booth().send(action);
+                Ok(())
+            }
+            Request::Load { deck, row } => {
+                self.load(deck, row);
+                Ok(())
+            }
+            Request::Search(text) => {
+                self.search = text;
+                self.rows_changed = true;
+                Ok(())
+            }
+            // Only the window can ask which folder.
+            Request::AddFolder => Ok(()),
+            Request::Record(true) => self.booth().record(&title()),
+            Request::Record(false) => {
+                self.mixes_changed = true;
+                self.booth().stop_recording().map(|_| ())
+            }
+            Request::Replay { mix, from } => {
+                self.replay(mix, from);
+                Ok(())
+            }
+            Request::StopReplay => {
+                self.turn.fetch_add(1, Ordering::Relaxed);
+                self.booth().stop_replay();
+                Ok(())
+            }
+            Request::TakeOver => {
+                self.turn.fetch_add(1, Ordering::Relaxed);
+                self.booth().take_over()
+            }
+            Request::RenameMix { mix, title } => self.rename(mix, &title),
+        };
+        if let Err(problem) = result {
+            self.say(problem);
+        }
+    }
+
+    pub fn load(&mut self, deck: u8, row: usize) {
+        let Some(id) = self.entries.get(row).map(|e| e.id) else {
+            return;
+        };
+        self.fetch(Fetch::Load { deck, id });
+    }
+
+    /// Adds a folder of music and starts reading it.
+    pub fn add_folder(&mut self, folder: PathBuf) {
+        if let Some(look) = &self.look {
+            _ = look.send(folder);
+        }
+    }
+
+    fn replay(&mut self, mix: usize, from: f64) {
+        let Some(saved) = self.mixes.get(mix).cloned() else {
+            return;
+        };
+        let turn = self.turn.fetch_add(1, Ordering::Relaxed) + 1;
+        self.fetch(Fetch::Replay {
+            saved: Box::new(saved),
+            from,
+            turn,
+        });
+    }
+
+    fn rename(&mut self, mix: usize, title: &str) -> Result<(), String> {
+        let (Some(saved), title) = (self.mixes.get_mut(mix), title.trim()) else {
+            return Ok(());
+        };
+        if title.is_empty() {
+            return Ok(());
+        }
+        self.mixes_changed = true;
+        let booth = self.booth.as_ref().expect("open until dropped");
+        booth
+            .shelf()
+            .rename(saved, title)
+            .map_err(|e| e.to_string())
+    }
+
+    fn fetch(&mut self, job: Fetch) {
+        if self.fetch.as_ref().is_some_and(|f| f.send(job).is_ok()) {
+            self.fetching += 1;
+        }
+    }
+
+    fn say(&mut self, problem: String) {
+        self.problem = Some((problem, Instant::now()));
+    }
+
+    /// Takes in what happened since the last call. Call it for every frame.
+    pub fn catch_up(&mut self) -> Changes {
+        let mut changes = Changes::default();
+        while let Ok(news) = self.news.try_recv() {
+            match news {
+                News::Event(Event::Browse(by)) => changes.browse += by,
+                News::Event(Event::Load(deck)) => changes.load.push(deck),
+                News::Event(_) => {}
+                News::Problem(problem) => self.say(problem),
+                News::Library => self.rows_changed = true,
+                News::Scanning(text) => self.scanning = text,
+                News::Fetched => self.fetching = self.fetching.saturating_sub(1),
+            }
+        }
+        // A replay ends where the mix does.
+        if let Some((saved, at)) = self.booth().replaying() {
+            if saved.seconds().is_some_and(|length| at >= length) {
+                self.booth().stop_replay();
+            }
+        }
+        if std::mem::take(&mut self.rows_changed) {
+            let sort = Sort {
+                by: Column::Title,
+                descending: false,
+            };
+            match self.library.tracks(&self.search, sort) {
+                Ok(entries) => self.entries = entries,
+                Err(e) => self.say(e.to_string()),
+            }
+            changes.rows = Some(self.entries.iter().map(row).collect());
+        }
+        if std::mem::take(&mut self.mixes_changed) {
+            match self.booth().shelf().mixes() {
+                Ok((mixes, problems)) => {
+                    self.mixes = mixes;
+                    if let Some(problem) = problems.first() {
+                        self.say(format!("A mix can't be read: {problem}"));
+                    }
+                }
+                Err(e) => self.say(e.to_string()),
+            }
+            changes.mixes = Some(self.mixes.iter().map(mix_row).collect());
+        }
+        for i in 0..2 {
+            if let Some(track) = self.follow(i) {
+                changes.tracks.push((i as u8 + 1, track));
+            }
+        }
+        changes
+    }
+
+    /// Notices a new track on a deck, and saves hot cues once they settle.
+    fn follow(&mut self, i: usize) -> Option<Option<Arc<TrackInfo>>> {
+        let number = i as u8 + 1;
+        let booth = self.booth();
+        let (on, cues) = (booth.deck(number), booth.monitor().deck(number).hot_cues);
+        let live = booth.replaying().is_none();
+        let deck = &mut self.decks[i];
+        let same = match (&deck.on, &on) {
+            (Some(a), Some(b)) => Arc::ptr_eq(&a.track, &b.track),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            let info = on.as_ref().map(|on| Arc::new(info(&on.track)));
+            *deck = Deck {
+                on,
+                cues,
+                changed: None,
+            };
+            return Some(info);
+        }
+        if cues != deck.cues {
+            deck.cues = cues;
+            // The cues in an old mix aren't the ones to keep.
+            deck.changed = live.then(Instant::now);
+        }
+        if deck.changed.is_some_and(|at| at.elapsed() >= SETTLE) {
+            deck.changed = None;
+            if let Some(on) = &deck.on {
+                let audio = on.audio.clone();
+                self.fetch(Fetch::Cues { audio, cues });
+            }
+        }
+        None
+    }
+
+    /// The decks and the mixer, right now.
+    pub fn views(&self) -> ([DeckView; 2], MixerView) {
+        let monitor = self.booth().monitor();
+        ([monitor.deck(1), monitor.deck(2)], monitor.mixer())
+    }
+
+    pub fn status(&mut self) -> Status {
+        if self.problem.as_ref().is_some_and(|p| p.1.elapsed() > SHOW) {
+            self.problem = None;
+        }
+        let output = self.output.as_ref().map(Output::status).unwrap_or_default();
+        let replaying = self.booth().replaying();
+        Status {
+            controller: match &self.connection {
+                Some(c) if c.connected() => FLX4.into(),
+                _ => String::new(),
+            },
+            output: output.device.unwrap_or_default(),
+            message: self
+                .booth()
+                .problem()
+                .or_else(|| self.problem.as_ref().map(|p| p.0.clone()))
+                .or(output.problem),
+            recording: self.booth().recording(),
+            scanning: self.scanning.clone(),
+            busy: (self.fetching > 0).then(|| "Getting it ready".into()),
+            replay: replaying.map(|(saved, at)| Replaying {
+                id: saved.id,
+                at,
+                length: saved.seconds().unwrap_or(at),
+                title: saved.title,
+            }),
+        }
+    }
+}
+
+impl Drop for Studio {
+    fn drop(&mut self) {
+        self.connection = None;
+        self.output = None;
+        self.closing.store(true, Ordering::Relaxed);
+        // Without senders, the threads finish what they have and stop.
+        self.fetch = None;
+        self.look = None;
+        for thread in self.threads.drain(..) {
+            _ = thread.join();
+        }
+        // The last one: closes the session and saves a mix being recorded.
+        self.booth = None;
+    }
+}
+
+fn thread(name: &str, run: impl FnOnce() + Send + 'static) -> Result<JoinHandle<()>, String> {
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn(run)
+        .map_err(|e| e.to_string())
+}
+
+/// Loads tracks and mixes.
+struct Fetcher {
+    booth: Arc<Booth>,
+    library: Arc<Library>,
+    tell: Sender<News>,
+    turn: Arc<AtomicU64>,
+    /// The last mix's tracks, so that jumping around in it is quick.
+    ready: Option<(u64, Tracks)>,
+}
+
+impl Fetcher {
+    fn run(mut self, jobs: &Receiver<Fetch>) {
+        while let Ok(job) = jobs.recv() {
+            let result = match job {
+                Fetch::Load { deck, id } => self
+                    .library
+                    .load(id)
+                    .map_err(|e| e.to_string())
+                    .and_then(|(_, track)| self.booth.load(deck, track)),
+                Fetch::Cues { audio, cues } => self.save_cues(&audio, cues),
+                Fetch::Replay { saved, from, turn } => self.replay(&saved, from, turn),
+            };
+            if let Err(problem) = result {
+                _ = self.tell.send(News::Problem(problem));
+            }
+            _ = self.tell.send(News::Library);
+            _ = self.tell.send(News::Fetched);
+        }
+    }
+
+    fn save_cues(&self, audio: &str, cues: Cues) -> Result<(), String> {
+        // Gone from the library while it was on the deck.
+        let Some(entry) = self.library.find(audio).map_err(|e| e.to_string())? else {
+            return Ok(());
+        };
+        self.library
+            .set_hot_cues(entry.id, cues)
+            .map_err(|e| e.to_string())
+    }
+
+    fn replay(&mut self, saved: &Saved, from: f64, turn: u64) -> Result<(), String> {
+        let wanted = || self.turn.load(Ordering::Relaxed) == turn;
+        if !wanted() {
+            return Ok(());
+        }
+        let tracks = match &self.ready {
+            Some((id, tracks)) if *id == saved.id => tracks.clone(),
+            _ => self.tracks(saved)?,
+        };
+        self.booth.replay(saved, tracks.clone(), from)?;
+        if !wanted() {
+            self.booth.stop_replay();
+        }
+        self.ready = Some((saved.id, tracks));
+        Ok(())
+    }
+
+    /// Finds every track a mix used.
+    fn tracks(&self, saved: &Saved) -> Result<Tracks, String> {
+        let mut tracks = Tracks::default();
+        for need in self.booth.needs(saved)? {
+            let missing = || format!("This mix needs {}, which isn't in your library", need.title);
+            let entry = self
+                .library
+                .find(&need.audio)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(missing)?;
+            let (audio, track) = self.library.load(entry.id).map_err(|e| e.to_string())?;
+            if audio != need.audio {
+                return Err(format!(
+                    "{} has changed since this mix was made",
+                    need.title
+                ));
+            }
+            tracks.add(track)?;
+        }
+        Ok(tracks)
+    }
+}
+
+/// Reads folders, then works out the beats and key of every new track.
+struct Looker {
+    library: Arc<Library>,
+    tell: Sender<News>,
+    closing: Arc<AtomicBool>,
+}
+
+impl Looker {
+    fn run(self, folders: &Receiver<PathBuf>) {
+        self.look();
+        while let Ok(folder) = folders.recv() {
+            if let Err(e) = self.library.add_folder(&folder) {
+                _ = self.tell.send(News::Problem(e.to_string()));
+            }
+            self.look();
+        }
+    }
+
+    fn look(&self) {
+        let tell = |text: Option<String>| _ = self.tell.send(News::Scanning(text));
+        let mut last = Instant::now();
+        let scanned = self.library.scan(
+            |p| {
+                if last.elapsed() > Duration::from_millis(200) {
+                    last = Instant::now();
+                    tell(Some(format!("Reading {} of {} files", p.done, p.found)));
+                    _ = self.tell.send(News::Library);
+                }
+            },
+            &self.closing,
+        );
+        if let Err(e) = scanned {
+            _ = self.tell.send(News::Problem(e.to_string()));
+        }
+        _ = self.tell.send(News::Library);
+        let sort = Sort {
+            by: Column::Title,
+            descending: false,
+        };
+        let new: Vec<_> = self
+            .library
+            .tracks("", sort)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|e| !e.analysed && !e.missing && e.error.is_none())
+            .collect();
+        for (i, entry) in new.iter().enumerate() {
+            if self.closing.load(Ordering::Relaxed) {
+                break;
+            }
+            tell(Some(format!("Finding beats in {} of {}", i + 1, new.len())));
+            // Why it failed is kept with the track, and shown in its row.
+            _ = self.library.analyse(entry.id);
+            _ = self.tell.send(News::Library);
+        }
+        tell(None);
+    }
+}
+
+fn row(e: &Entry) -> Row {
+    Row {
+        title: e.title.clone(),
+        artist: e.artist.clone(),
+        key: e.key.clone().unwrap_or_default(),
+        bpm: e.bpm,
+        duration: e.duration,
+        note: match (&e.error, e.missing) {
+            (_, true) => Some("File is missing".into()),
+            (error, _) => error.clone(),
+        },
+    }
+}
+
+fn mix_row(m: &Saved) -> MixRow {
+    let when = jiff::Timestamp::from_millisecond(m.id as i64)
+        .map(|t| jiff::ZonedDateTime::new(t, jiff::tz::TimeZone::system()))
+        .map_or(String::new(), |t| {
+            t.strftime("%-d %b %Y, %H:%M").to_string()
+        });
+    MixRow {
+        id: m.id,
+        title: m.title.clone(),
+        when,
+        tracks: m.tracks.join(", "),
+        length: m.seconds(),
+    }
+}
+
+fn title() -> String {
+    jiff::ZonedDateTime::now()
+        .strftime("Mix, %-d %b %H:%M")
+        .to_string()
+}
+
+/// What the screen draws of a track.
+fn info(track: &opendj_engine::Track) -> TrackInfo {
+    let bins = track.waveform.levels.first();
+    let mut beats = Vec::new();
+    if track.bpm > 0.0 {
+        // Counted from the first beat, so a bar starts on every fourth.
+        let mut beat = (track.beat_at(0.0) / 4.0).floor() * 4.0;
+        loop {
+            let at = track.seconds_at(beat);
+            if !at.is_finite() || at > track.duration {
+                break;
+            }
+            beats.push(at);
+            beat += 1.0;
+        }
+    }
+    TrackInfo {
+        title: track.title.clone(),
+        artist: track.artist.clone(),
+        key: track.key.clone(),
+        bpm: track.bpm,
+        duration: track.duration,
+        waveform: bins.map_or(Vec::new(), |bins| bins.iter().map(bands).collect()),
+        bins_per_second: track.waveform.bins_per_second,
+        beats,
+    }
+}
+
+/// The peaks of the bass, middle, treble and everything together.
+fn bands(bin: &opendj_engine::WaveformBin) -> [u8; 4] {
+    [bin[0], bin[1], bin[2], bin[3]]
+}

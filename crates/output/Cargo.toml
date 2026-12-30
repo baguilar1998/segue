@@ -1,0 +1,10 @@
+[package]
+name = "segue-output"
+description = "Plays Segue through a sound card"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+cpal = "0.18"

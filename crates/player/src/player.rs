@@ -1,12 +1,14 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Instant;
 
 use opendj_control::ControlRegistry;
 use opendj_engine::engine::{Command, Engine, EngineInput};
+use opendj_engine::Track;
 use segue_mixlog::{Control, Value};
 
 use crate::controls::{Controls, DECKS};
-use crate::{Refusal, Tracks, STEP};
+use crate::{Monitor, Refusal, OUTPUTS, STEP};
 
 /// Sample rates a mix can be played at, in Hz.
 const SAMPLE_RATES: std::ops::RangeInclusive<u32> = 8_000..=192_000;
@@ -17,13 +19,11 @@ pub struct Player {
     engine: Engine,
     input: EngineInput,
     controls: Controls,
-    tracks: Tracks,
     frame: u64,
 }
 
 impl Player {
-    /// Starts an engine with these tracks to load.
-    pub fn new(sample_rate: u32, tracks: Tracks) -> Result<Box<Self>, String> {
+    pub fn new(sample_rate: u32) -> Result<Box<Self>, String> {
         if !SAMPLE_RATES.contains(&sample_rate) {
             return Err(format!("can't play at {sample_rate} Hz"));
         }
@@ -36,7 +36,6 @@ impl Player {
                 engine,
                 input,
                 controls,
-                tracks,
                 frame: 0,
             }))
         };
@@ -55,12 +54,21 @@ impl Player {
         self.frame
     }
 
-    /// Does what the DJ did. It is heard from the next step.
+    pub fn monitor(&self) -> Monitor {
+        let positions = self.engine.visual_positions();
+        let now = move |deck| positions.position(deck, Instant::now());
+        self.controls.monitor(self.registry.clone(), Arc::new(now))
+    }
+
+    /// Does what the DJ did. It is heard from the next step. A load needs the
+    /// track, which someone else must keep hold of too: the engine may not
+    /// free it.
     pub fn apply(
         &mut self,
         deck: Option<u8>,
         control: Control,
         value: &Value,
+        track: Option<&Arc<Track>>,
     ) -> Result<(), Refusal> {
         let deck = match deck {
             None => None,
@@ -68,12 +76,11 @@ impl Player {
             Some(_) => return Err(Refusal::NoSuchDeck),
         };
         match (control, value) {
-            (Control::Load, Value::Text(id)) => {
+            (Control::Load, Value::Text(_)) => {
                 let deck = deck.ok_or(Refusal::NeedsDeck)?;
-                let track = self.tracks.get(id).ok_or(Refusal::UnknownTrack)?.clone();
+                let track = track.ok_or(Refusal::UnknownTrack)?.clone();
                 let length = track.duration;
-                // Tracks the engine has finished with. The library still
-                // holds them, so nothing is freed here.
+                // Tracks the engine has finished with.
                 self.input.collect_garbage();
                 self.input
                     .send(Command::Load { deck, track })
@@ -87,9 +94,10 @@ impl Player {
         }
     }
 
-    /// Plays one step of stereo sound.
-    pub fn step(&mut self, out: &mut [f32; STEP * 2]) {
-        self.engine.process(out, 2);
+    /// Plays one step: the main mix on the first two channels and the
+    /// headphones on the others.
+    pub fn step(&mut self, out: &mut [f32; STEP * OUTPUTS]) {
+        self.engine.process(out, OUTPUTS);
         self.frame += STEP as u64;
     }
 
@@ -148,32 +156,44 @@ impl State {
 /// Serves sound in whatever amounts a sound card asks for, from steps of a
 /// fixed size.
 pub struct Stepper {
-    step: [f32; STEP * 2],
+    step: [f32; STEP * OUTPUTS],
+    /// Frames of the step already served.
     used: usize,
 }
 
 impl Default for Stepper {
     fn default() -> Self {
         Self {
-            step: [0.0; STEP * 2],
-            used: STEP * 2,
+            step: [0.0; STEP * OUTPUTS],
+            used: STEP,
         }
     }
 }
 
 impl Stepper {
-    /// Fills `out` with stereo sound, calling `next` for each new step.
-    pub fn fill(&mut self, out: &mut [f32], mut next: impl FnMut(&mut [f32; STEP * 2])) {
-        let mut done = 0;
-        while done < out.len() {
-            if self.used == self.step.len() {
+    /// Frames played by the engine but not served yet.
+    pub fn waiting(&self) -> usize {
+        STEP - self.used
+    }
+
+    /// Fills `out`, which has this many channels, calling `next` for each new
+    /// step. Channels past the headphones are silent.
+    pub fn fill(
+        &mut self,
+        out: &mut [f32],
+        channels: usize,
+        mut next: impl FnMut(&mut [f32; STEP * OUTPUTS]),
+    ) {
+        for frame in out.chunks_mut(channels.max(1)) {
+            if self.used == STEP {
                 next(&mut self.step);
                 self.used = 0;
             }
-            let n = (out.len() - done).min(self.step.len() - self.used);
-            out[done..done + n].copy_from_slice(&self.step[self.used..self.used + n]);
-            self.used += n;
-            done += n;
+            let from = &self.step[self.used * OUTPUTS..][..OUTPUTS];
+            for (i, v) in frame.iter_mut().enumerate() {
+                *v = from.get(i).copied().unwrap_or(0.0);
+            }
+            self.used += 1;
         }
     }
 }

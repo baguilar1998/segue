@@ -1,0 +1,247 @@
+// The pieces everything else is made of.
+
+import { Theme } from "theme.slint";
+
+export component Label inherits Text {
+    color: Theme.ink;
+    font-size: Theme.body;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+// A raised panel.
+export component Panel inherits Rectangle {
+    background: Theme.panel;
+    border-radius: Theme.px(16);
+    drop-shadow-offset-y: Theme.px(4);
+    drop-shadow-blur: Theme.px(12);
+    drop-shadow-color: #00000066;
+    inner-shadow-offset-y: 1px;
+    inner-shadow-color: #ffffff14;
+}
+
+// A dark screen, set into a panel.
+export component Well inherits Rectangle {
+    background: Theme.well;
+    border-radius: Theme.px(12);
+    drop-shadow-offset-y: 1px;
+    drop-shadow-color: #ffffff12;
+    inner-shadow-offset-y: Theme.px(2);
+    inner-shadow-blur: Theme.px(6);
+    inner-shadow-color: #000000cc;
+}
+
+export component FocusRing inherits Rectangle {
+    in property <bool> shown;
+    in property <length> radius;
+    in property <length> away: 3px;
+    visible: root.shown;
+    Rectangle {
+        x: -root.away;
+        y: -root.away;
+        width: parent.width + 2 * root.away;
+        height: parent.height + 2 * root.away;
+        border-radius: root.radius + root.away;
+        border-width: 2px;
+        border-color: Theme.white;
+    }
+}
+
+export component Lamp inherits Rectangle {
+    in property <bool> on;
+    in property <color> glow: Theme.mint;
+    width: Theme.px(8);
+    height: self.width;
+    border-radius: self.width / 2;
+    background: root.on ? root.glow : #070909;
+    drop-shadow-blur: root.on ? Theme.px(7) : 0px;
+    drop-shadow-offset-y: root.on ? 0px : 1px;
+    drop-shadow-color: root.on ? root.glow.with-alpha(0.5) : #ffffff1c;
+}
+
+// Something to press, without a look of its own.
+export component Press inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    // Shows its state, but can't be pressed.
+    in property <bool> locked;
+    in property <bool> toggles;
+    in property <bool> on;
+    // Acts as the mouse goes down. Music doesn't wait for it to come up.
+    in property <bool> at-once;
+    in property <length> radius: self.height / 2;
+    out property <bool> down: touch.pressed;
+    out property <bool> hover: touch.has-hover;
+    callback clicked();
+    // The end of a press, however it ends.
+    callback let-go();
+    // The right button, or the left one with Shift.
+    callback other-clicked();
+    property <bool> begun;
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled && !root.locked;
+    accessible-checkable: root.toggles;
+    accessible-checked: root.on;
+    accessible-action-default => { if (root.enabled && !root.locked) { root.clicked(); root.let-go(); } }
+
+    touch := TouchArea {
+        enabled: root.enabled && !root.locked;
+        mouse-cursor: self.enabled ? pointer : default;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                if (e.button == PointerEventButton.right || e.modifiers.shift) {
+                    root.other-clicked();
+                } else if (root.at-once && e.button == PointerEventButton.left) {
+                    root.begun = true;
+                    root.clicked();
+                }
+            } else if (root.begun && e.kind != PointerEventKind.move) {
+                root.begun = false;
+                root.let-go();
+            }
+        }
+        clicked => { if (!root.at-once) { root.clicked(); } }
+    }
+
+    keys := FocusScope {
+        enabled: root.enabled && !root.locked;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == Key.Return) {
+                if (!e.repeat) { root.clicked(); }
+                return accept;
+            }
+            reject
+        }
+        key-released(e) => {
+            if (e.text == Key.Return) {
+                root.let-go();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    @children
+
+    FocusRing { shown: keys.has-focus; radius: root.radius; }
+}
+
+// The look of a round or pill-shaped key: raised, pushed in, or flat when it
+// can't be pressed.
+export component Key3D inherits Rectangle {
+    in property <bool> down;
+    in property <bool> hover;
+    in property <bool> lit;
+    in property <bool> flat;
+    in property <bool> primary;
+    background: root.primary ? (root.hover && !root.down ? @linear-gradient(180deg, #a4f6c7 0%, #64d899 100%) : @linear-gradient(180deg, #92f0bb 0%, #55ca8b 100%))
+        : root.flat ? @linear-gradient(180deg, #1c2121 0%, #1c2121 100%)
+        : root.hover && !root.down ? Theme.lifted : Theme.raised;
+    border-radius: min(self.width, self.height) / 2;
+    border-width: root.lit ? max(1.5px, Theme.px(2)) : 1px;
+    border-color: root.lit ? Theme.mint : root.flat ? #2c3333 : #0b0d0d;
+    drop-shadow-offset-y: root.flat ? 0px : root.down ? 1px : Theme.px(3);
+    drop-shadow-blur: root.flat ? 0px : root.down ? 2px : Theme.px(7);
+    drop-shadow-color: root.flat ? transparent : #00000099;
+    Rectangle {
+        x: parent.border-width;
+        y: parent.border-width;
+        width: parent.width - 2 * parent.border-width;
+        height: parent.height - 2 * parent.border-width;
+        border-radius: parent.border-radius - parent.border-width;
+        inner-shadow-offset-y: root.down ? Theme.px(2) : 1px;
+        inner-shadow-blur: root.down ? Theme.px(5) : 0px;
+        inner-shadow-color: root.flat ? transparent : root.down ? #000000aa : root.primary ? #ffffff60 : #ffffff1a;
+    }
+    @children
+}
+
+// A round button with a word or picture on it.
+export component RoundButton inherits Press {
+    in property <string> text;
+    in property <length> text-size: Theme.small;
+    height: self.width;
+    opacity: root.enabled ? 1 : 0.4;
+    Key3D {
+        down: root.down;
+        hover: root.hover;
+        lit: root.on;
+        flat: root.locked;
+        Label {
+            accessible-role: none;
+            text: root.text;
+            font-size: root.text-size;
+            font-weight: 600;
+            horizontal-alignment: center;
+            color: root.on ? Theme.mint : Theme.ink;
+        }
+        @children
+    }
+}
+
+// A pill with words, and a lamp if it switches something.
+export component Pill inherits Press {
+    in property <string> text;
+    in property <bool> lamp;
+    in property <bool> primary;
+    in property <color> glow: Theme.mint;
+    in property <length> side: Theme.px(12);
+    preferred-width: row.preferred-width;
+    min-width: row.preferred-width;
+    opacity: root.enabled ? 1 : 0.4;
+    Key3D { down: root.down; hover: root.hover; flat: root.locked; primary: root.primary; }
+    row := HorizontalLayout {
+        padding-left: root.side;
+        padding-right: root.side;
+        spacing: Theme.px(7);
+        if root.lamp: VerticalLayout {
+            alignment: center;
+            Lamp { on: root.on; glow: root.glow; }
+        }
+        Label { accessible-role: none; text: root.text; font-size: Theme.small; font-weight: root.primary ? 600 : 500; color: root.primary ? Theme.on-mint : Theme.ink; horizontal-alignment: root.lamp ? left : center; }
+    }
+}
+
+// A row of choices, one of them raised.
+export component Choices inherits Well {
+    in property <[string]> items;
+    in property <int> current: -1;
+    in property <bool> enabled: true;
+    in property <bool> locked;
+    // Gives every choice the same width.
+    in property <bool> even;
+    // Put before each choice for a screen reader, such as "Loop".
+    in property <string> says;
+    in property <bool> at-once;
+    callback picked(index: int);
+    border-radius: self.height / 2;
+    opacity: root.enabled ? 1 : 0.4;
+    HorizontalLayout {
+        padding: Theme.px(3);
+        for item[i] in root.items: choice := Press {
+            property <bool> picked: i == root.current;
+            horizontal-stretch: 1;
+            min-width: root.even ? 0px : word.preferred-width + Theme.px(10);
+            preferred-width: self.min-width;
+            enabled: root.enabled;
+            locked: root.locked;
+            at-once: root.at-once;
+            toggles: true;
+            on: self.picked;
+            label: root.says + " " + item;
+            clicked => { root.picked(i); }
+            if choice.picked: Key3D { flat: root.locked; }
+            word := Label {
+                accessible-role: none;
+                text: item;
+                font-size: Theme.small;
+                font-weight: 500;
+                horizontal-alignment: center;
+                color: choice.picked || choice.hover ? Theme.ink : Theme.soft;
+            }
+        }
+    }
+}

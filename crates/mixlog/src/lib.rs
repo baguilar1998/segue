@@ -26,7 +26,6 @@ pub struct Header {
     pub sample_rate: u32,
     /// The engine step in frames. Moves only take effect between steps.
     pub step: u32,
-    pub tracks: Vec<TrackRef>,
 }
 
 /// A track used in a mix, without its audio or where the file is kept.
@@ -40,6 +39,10 @@ pub struct TrackRef {
     /// follow them, so correcting a track's beat grid later must not change
     /// its old mixes.
     pub beats: Beats,
+    /// The hot cues already set when it was loaded: the pad, from 1 to 8, and
+    /// its place in seconds.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hot_cues: Vec<(u8, f64)>,
 }
 
 /// Where a track's beats fall.
@@ -60,21 +63,41 @@ pub struct Beats {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Control {
-    /// Puts a track on a deck. The value is its fingerprint.
+    /// Puts a track on a deck. The value is its fingerprint, and the move
+    /// also carries a [`TrackRef`].
     Load,
     /// 1 plays, 0 pauses.
     Play,
+    /// The CUE button: 1 when it goes down, 0 when it comes up.
+    Cue,
+    /// Presses a hot cue pad, from 1 to 8. An empty one is set here, and one
+    /// already set jumps to its place.
+    HotCue,
+    /// Clears a hot cue, from 1 to 8.
+    HotCueClear,
+    /// Jumps this many beats, forwards or backwards.
+    Jump,
     /// Jumps to a place in the track, in seconds. With [`Quantize`] on it
     /// lands on the beat.
     ///
     /// [`Quantize`]: Control::Quantize
     Seek,
-    /// Turns the wheel: units moved, forwards or backwards.
+    /// Turns the wheel by its rim: units moved, forwards or backwards.
     Jog,
+    /// 1 while a hand is on top of the wheel, holding the record.
+    Touch,
+    /// Turns the held record: degrees, forwards or backwards.
+    Scratch,
     /// Presses a loop pad of this many beats. It starts a loop here. If one is
     /// already on, another size changes its length and the same size leaves
     /// it. 0 leaves whatever loop is on.
     Loop,
+    /// Marks where a loop starts, by hand.
+    LoopIn,
+    /// Marks where it ends, and starts looping.
+    LoopOut,
+    /// Leaves the loop, or goes back into the last one.
+    Reloop,
     /// Playback speed from 0.5 to 1.5, where 1 is the track's own tempo.
     Tempo,
     /// 1 follows the other deck's tempo and beat. The engine sets the tempo
@@ -102,6 +125,12 @@ pub enum Control {
     FxBeats,
     FxDepth,
     FxOn,
+    /// 1 sends a deck to the headphones.
+    Listen,
+    /// What the headphones play: 0 is the decks chosen with `Listen`, 1 is the
+    /// main mix.
+    HeadMix,
+    HeadLevel,
 }
 
 impl Control {
@@ -111,10 +140,11 @@ impl Control {
     pub fn is_button(self) -> bool {
         use Control::*;
         match self {
-            Load | Play | Seek | Loop | Sync | KeyLock | Quantize | FxType | FxDeck | FxBeats
-            | FxOn => true,
-            Jog | Tempo | Trim | EqHigh | EqMid | EqLow | Filter | Volume | Crossfader
-            | FxDepth => false,
+            Load | Play | Cue | HotCue | HotCueClear | Jump | Seek | Touch | Loop | LoopIn
+            | LoopOut | Reloop | Sync | KeyLock | Quantize | FxType | FxDeck | FxBeats | FxOn
+            | Listen => true,
+            Jog | Scratch | Tempo | Trim | EqHigh | EqMid | EqLow | Filter | Volume
+            | Crossfader | FxDepth | HeadMix | HeadLevel => false,
         }
     }
 }
@@ -177,6 +207,9 @@ pub struct Move {
     pub deck: Option<u8>,
     pub c: Control,
     pub v: Value,
+    /// For a load: which track it was, as it was then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track: Option<TrackRef>,
 }
 
 impl Move {
@@ -187,6 +220,7 @@ impl Move {
             deck: action.deck,
             c: action.control,
             v: action.value,
+            track: None,
         }
     }
 }
@@ -288,23 +322,31 @@ mod tests {
                 engine: "test".into(),
                 sample_rate: 48_000,
                 step: 64,
-                tracks: vec![TrackRef {
-                    audio: "b3:0011".into(),
-                    title: "Night Bus".into(),
-                    artist: "Mara Voss".into(),
-                    beats: Beats {
-                        bpm: 124.0 + 1.0 / 3.0,
-                        first: 0.12,
-                        parts: vec![(0.12, 124.0), (60.0, 125.5)],
-                        key: "Am".into(),
-                    },
-                }],
             },
             moves: actions
                 .into_iter()
                 .enumerate()
                 .map(|(n, a)| Move::new(n as u64, n as u64 * 64, a))
+                .map(|m| Move {
+                    track: (m.c == Control::Load).then(track),
+                    ..m
+                })
                 .collect(),
+        }
+    }
+
+    fn track() -> TrackRef {
+        TrackRef {
+            audio: "b3:0011".into(),
+            title: "Night Bus".into(),
+            artist: "Mara Voss".into(),
+            beats: Beats {
+                bpm: 124.0 + 1.0 / 3.0,
+                first: 0.12,
+                parts: vec![(0.12, 124.0), (60.0, 125.5)],
+                key: "Am".into(),
+            },
+            hot_cues: vec![(1, 0.12), (8, 61.3)],
         }
     }
 

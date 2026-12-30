@@ -1,0 +1,273 @@
+//! The whole app but its window, with generated music.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
+
+use segue::screen::{Request, Row};
+use segue::studio::{Changes, Studio, SAMPLE_RATE};
+use segue_mixlog::{Action, Control};
+
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("segue-app-{}-{n}", std::process::id()));
+        fs::create_dir_all(path.join("music")).unwrap();
+        Self(path)
+    }
+
+    fn home(&self) -> PathBuf {
+        self.0.join("home")
+    }
+
+    fn music(&self) -> PathBuf {
+        self.0.join("music")
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Twenty seconds of a kick on every beat and a bass note.
+fn wav(path: &Path, bpm: f64, note: f64) {
+    let rate = f64::from(SAMPLE_RATE);
+    let mut data = Vec::new();
+    for i in 0..(20.0 * rate) as usize {
+        let t = i as f64 / rate;
+        let beat = (t * bpm / 60.0).fract() * 60.0 / bpm;
+        let kick = (-beat * 30.0).exp() * (beat * 60.0 * std::f64::consts::TAU).sin();
+        let bass = 0.2 * (t * note * std::f64::consts::TAU).sin();
+        let v = ((0.7 * kick + bass) * 32_000.0) as i16;
+        data.extend(v.to_le_bytes());
+        data.extend(v.to_le_bytes());
+    }
+    let mut file = Vec::new();
+    file.extend(b"RIFF");
+    file.extend((36 + data.len() as u32).to_le_bytes());
+    file.extend(b"WAVEfmt ");
+    file.extend(16u32.to_le_bytes());
+    for v in [1u16, 2] {
+        file.extend(v.to_le_bytes());
+    }
+    file.extend(SAMPLE_RATE.to_le_bytes());
+    file.extend((SAMPLE_RATE * 4).to_le_bytes());
+    for v in [4u16, 16] {
+        file.extend(v.to_le_bytes());
+    }
+    file.extend(b"data");
+    file.extend((data.len() as u32).to_le_bytes());
+    file.extend(data);
+    fs::write(path, file).unwrap();
+}
+
+/// A studio with a sound card and a screen that go on in step with the test.
+struct Desk {
+    studio: Studio,
+    rows: Vec<Row>,
+    mixes: usize,
+    titles: [Option<String>; 2],
+}
+
+impl Desk {
+    fn open(folder: &Folder) -> Self {
+        Self {
+            studio: Studio::open(&folder.home(), false).unwrap(),
+            rows: Vec::new(),
+            mixes: 0,
+            titles: [None, None],
+        }
+    }
+
+    fn hear(&mut self, seconds: f64) -> Vec<f32> {
+        let source = self.studio.booth().source();
+        let mut sound = vec![0.0; (seconds * f64::from(SAMPLE_RATE)) as usize * 2];
+        for part in sound.chunks_mut(512) {
+            (source.lock().unwrap())(part, 2);
+        }
+        sound
+    }
+
+    fn look(&mut self) {
+        let Changes {
+            rows,
+            mixes,
+            tracks,
+            ..
+        } = self.studio.catch_up();
+        self.rows = rows.unwrap_or(std::mem::take(&mut self.rows));
+        self.mixes = mixes.map_or(self.mixes, |m| m.len());
+        for (deck, track) in tracks {
+            self.titles[usize::from(deck) - 1] = track.map(|t| t.title.clone());
+        }
+    }
+
+    /// Goes on playing until something is so.
+    fn until(&mut self, what: &str, mut so: impl FnMut(&mut Self) -> bool) {
+        let started = Instant::now();
+        loop {
+            self.look();
+            if so(self) {
+                return;
+            }
+            assert!(started.elapsed() < Duration::from_secs(30), "never {what}");
+            self.hear(0.01);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn act(&mut self, action: Action) {
+        self.studio.request(Request::Action(action));
+        self.hear(0.02);
+    }
+
+    fn message(&mut self) -> Option<String> {
+        self.studio.status().message
+    }
+}
+
+#[test]
+fn from_a_folder_of_music_to_a_mix_taken_over() {
+    let folder = Folder::new();
+    wav(&folder.music().join("Night Bus.wav"), 124.0, 55.0);
+    wav(&folder.music().join("Glass Floor.wav"), 128.0, 65.4);
+    let mut desk = Desk::open(&folder);
+    desk.studio.add_folder(folder.music());
+    desk.until("analysed", |d| {
+        d.rows.len() == 2 && d.rows.iter().all(|r| r.bpm.is_some())
+    });
+    let bpm = desk.rows.iter().map(|r| r.bpm.unwrap()).collect::<Vec<_>>();
+    assert!(
+        (bpm[0] - 128.0).abs() < 0.1 && (bpm[1] - 124.0).abs() < 0.1,
+        "{bpm:?}"
+    );
+    desk.until("quiet", |d| d.studio.status().scanning.is_none());
+
+    desk.studio.request(Request::Search("night".into()));
+    desk.look();
+    assert_eq!(desk.rows.len(), 1);
+    desk.studio.request(Request::Load { deck: 1, row: 0 });
+    desk.until("loaded", |d| d.titles[0].as_deref() == Some("Night Bus"));
+    desk.studio.request(Request::Search(String::new()));
+    desk.look();
+    desk.studio.request(Request::Load { deck: 2, row: 0 });
+    desk.until("loaded", |d| d.titles[1].as_deref() == Some("Glass Floor"));
+
+    // Record both decks playing.
+    desk.act(Action::deck(1, Control::Play, 1.0));
+    desk.studio.request(Request::Record(true));
+    let first = desk.hear(1.0);
+    desk.act(Action::deck(2, Control::Play, 1.0));
+    desk.act(Action::shared(Control::Crossfader, 0.5));
+    desk.hear(2.0);
+    assert!(desk.studio.status().recording.is_some());
+    desk.studio.request(Request::Record(false));
+    desk.look();
+    assert_eq!((desk.mixes, desk.message()), (1, None));
+
+    // Replay it, then take it over.
+    desk.studio.request(Request::Replay { mix: 0, from: 0.0 });
+    let started = Instant::now();
+    while desk.studio.booth().replaying().is_none() {
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "{:?}",
+            desk.message()
+        );
+        std::thread::sleep(Duration::from_millis(5));
+        desk.look();
+    }
+    assert!(desk.hear(1.0) == first, "the replay is the same sound");
+    desk.look();
+    assert!(desk.studio.status().replay.is_some());
+    desk.studio.request(Request::TakeOver);
+    desk.hear(0.1);
+    assert_eq!(desk.message(), None);
+    let (decks, _) = desk.studio.views();
+    assert!(decks[0].playing && desk.studio.status().replay.is_none());
+
+    desk.studio.request(Request::RenameMix {
+        mix: 0,
+        title: " Warm-up ".into(),
+    });
+    let renamed = desk.studio.catch_up().mixes.unwrap();
+    assert_eq!(renamed[0].title, "Warm-up");
+    assert_eq!(renamed[0].tracks, "Night Bus, Glass Floor");
+}
+
+#[test]
+fn a_replay_ends_with_its_mix_and_can_be_called_off() {
+    let folder = Folder::new();
+    let mut desk = Desk::open(&folder);
+    desk.studio.request(Request::Record(true));
+    desk.hear(0.5);
+    desk.studio.request(Request::Record(false));
+    desk.look();
+    desk.studio.request(Request::Replay { mix: 0, from: 0.0 });
+    desk.until("replaying", |d| d.studio.status().replay.is_some());
+    desk.until("over", |d| d.studio.status().replay.is_none());
+
+    desk.studio.request(Request::Replay { mix: 0, from: 0.0 });
+    desk.studio.request(Request::StopReplay);
+    desk.until("ready", |d| d.studio.status().busy.is_none());
+    assert!(desk.studio.status().replay.is_none());
+}
+
+#[test]
+fn hot_cues_are_there_the_next_time() {
+    let folder = Folder::new();
+    wav(&folder.music().join("Night Bus.wav"), 124.0, 55.0);
+    let mut desk = Desk::open(&folder);
+    desk.studio.add_folder(folder.music());
+    desk.until("listed", |d| d.rows.len() == 1);
+    desk.studio.request(Request::Load { deck: 1, row: 0 });
+    desk.until("loaded", |d| d.titles[0].is_some());
+    desk.act(Action::deck(1, Control::Seek, 5.0));
+    desk.act(Action::deck(1, Control::HotCue, 2.0));
+    let set = desk.studio.views().0[0].hot_cues;
+    assert!((set[1].unwrap() - 5.0).abs() < 0.3, "{set:?}");
+    let started = Instant::now();
+    desk.until("settled", |_| started.elapsed() > Duration::from_secs(1));
+    drop(desk);
+
+    let mut desk = Desk::open(&folder);
+    desk.until("listed", |d| d.rows.len() == 1);
+    desk.studio.request(Request::Load { deck: 2, row: 0 });
+    desk.until("loaded", |d| d.titles[1].is_some());
+    let again = desk.studio.views().0[1].hot_cues;
+    assert!(
+        (again[1].unwrap() - set[1].unwrap()).abs() < 1e-6,
+        "{again:?}"
+    );
+}
+
+#[test]
+fn a_mix_without_its_music_says_what_is_missing() {
+    let folder = Folder::new();
+    let file = folder.music().join("Night Bus.wav");
+    wav(&file, 124.0, 55.0);
+    let mut desk = Desk::open(&folder);
+    desk.studio.add_folder(folder.music());
+    desk.until("listed", |d| d.rows.len() == 1);
+    desk.studio.request(Request::Load { deck: 1, row: 0 });
+    desk.until("loaded", |d| d.titles[0].is_some());
+    desk.studio.request(Request::Record(true));
+    desk.hear(0.2);
+    desk.studio.request(Request::Record(false));
+    desk.look();
+    fs::remove_file(file).unwrap();
+    desk.studio.request(Request::Replay { mix: 0, from: 0.0 });
+    desk.until("refused", |d| d.message().is_some());
+    assert!(
+        desk.message().unwrap().contains("Night Bus"),
+        "{:?}",
+        desk.message()
+    );
+    assert!(desk.studio.status().replay.is_none());
+}

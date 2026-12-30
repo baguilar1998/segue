@@ -1,0 +1,36 @@
+[package]
+name = "segue"
+description = "DJ software for practice: replay your mixes and work on them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+jiff = "1"
+opendj-engine.workspace = true
+rfd = "0.18"
+segue-booth.workspace = true
+segue-controllers.workspace = true
+segue-library.workspace = true
+segue-mixes.workspace = true
+segue-mixlog.workspace = true
+segue-output.workspace = true
+segue-player.workspace = true
+# Used under its GPL option.
+slint = { version = "~1.18", default-features = false, features = [
+    "accessibility",
+    "backend-winit",
+    "compat-1-2",
+    "renderer-femtovg",
+    "std",
+] }
+
+[build-dependencies]
+slint-build = "~1.18"
+
+[dev-dependencies]
+i-slint-backend-testing = "~1.18"
+# The example saves pictures of the screen, from a window nobody sees.
+png = "0.18"
+slint = { version = "~1.18", default-features = false, features = ["unstable-winit-030"] }

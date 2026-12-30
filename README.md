@@ -4,11 +4,11 @@
 
 Segue (say "SEG-way") is for the hours between gigs. It records what your hands do while you mix, plays it back move by move, and shows you where a transition could be better.
 
-> **Status: early.** The first building block, exact replay of a saved mix, exists as a tested library. There is still no app to install.
+> **Status: early.** The decks, music library, recording, replay and take-over work in automated tests, and you can run the app from source. It has not been tried with a real DDJ-FLX4 yet, and there is no installer.
 
-![Mockup of the Segue decks: two jog wheels, a centre mixer, waveforms and a phrase map](docs/images/perform.jpg)
+![Segue's decks: two scrolling waveforms, a deck on each side, a mixer between them, effects and the track list](docs/images/perform.jpg)
 
-*A design mockup with invented tracks.*
+*The app itself, with invented tracks.*
 
 ## What it will do
 
@@ -47,21 +47,23 @@ No account, no cloud, no telemetry. Segue never uploads your music or your mixes
 
 Read the [full plan](docs/plan.md) for the mix log format, database, join rules and build order. To try the clickable mockup, download [docs/plan.html](docs/plan.html) and open it in a browser.
 
-## Run the replay test
+## Run it
 
 You need Rust from [rustup.rs](https://rustup.rs) and, on a Mac, the Xcode command line tools (`xcode-select --install`). Then run this in the project folder:
 
 ```sh
-cargo test --release
+cargo run --release -p segue
 ```
 
-The first run downloads openDJ's source and takes several minutes. The test plays a made-up mix of generated tracks, saves the moves, replays them and checks that the sound is identical. It doesn't use a controller or real music.
+The first build downloads openDJ's source and takes several minutes. In the app, choose **Add folder** to pick some music, and load tracks from the list. Segue reads your music files but never changes, moves or copies them. It keeps its library and your mixes in `~/Library/Application Support/Segue` on a Mac. To try it without touching that, set `SEGUE_HOME` to another folder.
+
+`cargo test --release --workspace` runs the tests. They use generated tracks, never real music.
 
 ## Roadmap
 
 - [x] Prove that a saved mix replays exactly
-- [ ] Usable decks with the DDJ-FLX4
-- [ ] Save, replay and take over
+- [ ] Usable decks with the DDJ-FLX4 (built, not yet tried on a real one)
+- [ ] Save, replay and take over (built, still to add: comparing two takes)
 - [ ] Phrase map
 - [ ] Set builder
 - [ ] Measured coach

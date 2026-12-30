@@ -1,0 +1,127 @@
+import { Hands, MixerControls, Shared, Theme } from "theme.slint";
+import { Choices, Key3D, Label, Lamp, Panel, Press, RoundButton } from "parts.slint";
+import { Knob } from "dials.slint";
+
+// A label right beside the control it names.
+component Word inherits Label {
+    width: self.preferred-width;
+    color: Theme.soft;
+    font-size: Theme.small;
+}
+
+component Stroke inherits Rectangle {
+    border-radius: min(self.width, self.height) / 2;
+    background: Theme.ink;
+}
+
+export component Effects inherits Panel {
+    in property <[string]> effects;
+    in property <MixerControls> controls;
+    property <length> side: Theme.px(14);
+    property <length> near: Theme.px(8);
+    property <length> thick: max(1.5px, Theme.px(2));
+    // Four groups. The effects may grow a little; what is left over is shared
+    // evenly between the groups.
+    property <length> room: root.width - 2 * root.side - switch.width - Theme.px(12)
+        - deck-group.width - beats-group.width - depth-group.width;
+    property <length> kinds-width: min(Theme.pt(680), root.room - 3 * Theme.px(18));
+    property <length> gap: floor((root.room - root.kinds-width) / 3 / 1px) * 1px;
+
+    // The switch: its lamp glows while the effect is on.
+    switch := Press {
+        x: root.side;
+        width: Theme.px(42);
+        height: self.width;
+        label: "Beat effect";
+        toggles: true;
+        at-once: true;
+        locked: Theme.replaying;
+        on: root.controls.fx-on;
+        clicked => { Hands.shared(Shared.fx-on, self.on ? 0 : 1); }
+        Key3D {
+            down: switch.down;
+            hover: switch.hover;
+            lit: switch.on;
+            flat: switch.locked;
+            Label {
+                y: parent.height * 0.18;
+                height: parent.height * 0.36;
+                accessible-role: none;
+                text: "FX";
+                font-size: Theme.pt(13);
+                font-weight: 700;
+                horizontal-alignment: center;
+                color: switch.on ? Theme.mint : Theme.ink;
+            }
+            Lamp { y: parent.height * 0.62; width: Theme.px(7); on: switch.on; }
+        }
+    }
+    kinds := Choices {
+        x: switch.x + switch.width + Theme.px(12);
+        width: root.kinds-width;
+        height: Theme.px(36);
+        items: root.effects;
+        current: root.controls.fx-type;
+        says: "Effect";
+        locked: Theme.replaying;
+        picked(i) => { Hands.effect(i); }
+    }
+
+    deck-group := Rectangle {
+        x: kinds.x + kinds.width + root.gap;
+        width: deck-word.width + root.near + decks.width;
+        deck-word := Word { x: 0; text: "Deck"; }
+        decks := Choices {
+            x: deck-word.width + root.near;
+            width: Theme.px(132);
+            height: Theme.px(36);
+            items: ["1", "2", "Both"];
+            even: true;
+            current: root.controls.fx-deck == 0 ? 2 : root.controls.fx-deck - 1;
+            says: "Effect on deck";
+            locked: Theme.replaying;
+            picked(i) => { Hands.shared(Shared.fx-deck, i == 2 ? 0 : i + 1); }
+        }
+    }
+
+    beats-group := Rectangle {
+        x: deck-group.x + deck-group.width + root.gap;
+        width: 2 * Theme.px(34) + Theme.px(72);
+        RoundButton {
+            x: 0;
+            width: Theme.px(34);
+            locked: Theme.replaying;
+            label: "Fewer beats";
+            clicked => { Hands.beats(-1); }
+            Stroke { width: parent.width * 0.32; height: root.thick; }
+        }
+        Label {
+            x: Theme.px(34);
+            width: Theme.px(72);
+            text: root.controls.fx-beats;
+            font-weight: 500;
+            horizontal-alignment: center;
+        }
+        RoundButton {
+            x: parent.width - self.width;
+            width: Theme.px(34);
+            locked: Theme.replaying;
+            label: "More beats";
+            clicked => { Hands.beats(1); }
+            Stroke { width: parent.width * 0.32; height: root.thick; }
+            Stroke { height: parent.width * 0.32; width: root.thick; }
+        }
+    }
+
+    depth-group := Rectangle {
+        x: root.width - root.side - self.width;
+        width: depth-word.width + root.near + depth.width;
+        depth-word := Word { x: 0; text: "Depth"; }
+        depth := Knob {
+            x: depth-word.width + root.near;
+            label: "Effect depth";
+            value: root.controls.fx-depth;
+            turned(v) => { Hands.shared(Shared.fx-depth, v); }
+        }
+    }
+}
