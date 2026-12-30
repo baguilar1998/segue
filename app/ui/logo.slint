@@ -1,0 +1,9 @@
+// Segue's logo: one half slides past the other, as one track does into the
+// next.
+
+export component Logo inherits Image {
+    source: @image-url("../../docs/images/logo-dark.svg");
+    height: self.width * self.source.height / self.source.width;
+    accessible-role: image;
+    accessible-label: "Segue";
+}

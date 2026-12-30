@@ -4,6 +4,7 @@ import {
 import { Chevron, Label, Lamp, Pill, Press, Well } from "parts.slint";
 import { Outputs } from "outputs.slint";
 import { Lane } from "wave.slint";
+import { Logo } from "logo.slint";
 import { Deck } from "deck.slint";
 import { Mixer } from "mixer.slint";
 import { Effects } from "effects.slint";
@@ -108,11 +109,9 @@ export component DecksWindow inherits Window {
         Rectangle {
             y: 0;
             height: root.top-height;
-            Label {
-                x: root.pad + Theme.px(4);
-                text: "Segue";
-                font-size: Theme.pt(18);
-                font-weight: 600;
+            Logo {
+                x: root.pad + Theme.px(2);
+                width: Theme.px(92);
             }
             if root.message != "": Rectangle {
                 width: min(told.preferred-width + Theme.px(28), root.width * 0.4);

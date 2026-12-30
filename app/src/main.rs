@@ -1,5 +1,8 @@
 //! Opens Segue's window and joins it to everything else.
 
+#[cfg(target_os = "macos")]
+mod dock;
+
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -29,6 +32,9 @@ fn run() -> Result<(), String> {
         })
         .map_err(|e| e.to_string())?
     };
+
+    #[cfg(target_os = "macos")]
+    dock::show_icon();
 
     let show = screen.clone();
     let theirs = studio.clone();
