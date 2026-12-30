@@ -229,8 +229,12 @@ component TrackTable inherits Table {
 component MixTable inherits Table {
     in property <[MixLine]> mixes;
     in-out property <int> editing: -1;
+    // The mix that another is about to be joined to.
+    out property <int> joining: -1;
     callback done-typing();
     label: "Mixes";
+    // The rows may have moved.
+    changed count => { root.joining = -1; }
     list-height: list.height;
     entered(i) => { Hands.replay(i); }
     renamed(i) => { root.editing = i; }
@@ -239,11 +243,15 @@ component MixTable inherits Table {
     property <length> length-width: Theme.px(64);
     property <length> when-width: Theme.px(150);
     property <length> replay-x: root.width - root.side - root.replay-width;
-    property <length> length-x: root.replay-x - root.gap - root.length-width;
+    property <length> join-width: Theme.px(78);
+    property <length> join-x: root.replay-x - Theme.px(8) - root.join-width;
+    property <length> length-x: root.join-x - root.gap - root.length-width;
     property <length> when-x: root.length-x - root.gap - root.when-width;
     property <length> title-width: floor((root.when-x - root.side - 2 * root.gap) * 0.4 / 1px) * 1px;
     property <length> tracks-x: root.side + root.title-width + root.gap;
     property <length> tracks-width: root.when-x - root.gap - root.tracks-x;
+
+    public function stop-joining() { root.joining = -1; }
 
     function finish(row: int, title: string, old: string) {
         if (root.editing == row) {
@@ -343,6 +351,23 @@ component MixTable inherits Table {
             Label { x: root.tracks-x; width: root.tracks-width; height: parent.height; text: mix.tracks; color: Theme.soft; }
             Label { x: root.when-x; width: root.when-width; height: parent.height; text: mix.when; color: Theme.soft; }
             Label { x: root.length-x; width: root.length-width; height: parent.height; text: mix.length; horizontal-alignment: right; }
+            if root.count > 1: Pill {
+                x: root.join-x + root.join-width - self.width;
+                width: min(self.preferred-width, root.join-width);
+                height: Theme.px(26);
+                primary: root.joining >= 0 && root.joining != i;
+                text: root.joining < 0 ? "Join" : root.joining == i ? "Cancel" : "Add";
+                label: root.joining < 0 ? "Join another mix to " + mix.title : root.joining == i ? "Cancel joining" : "Add " + mix.title;
+                clicked => {
+                    root.chosen = i;
+                    if (root.joining < 0) {
+                        root.joining = i;
+                    } else {
+                        if (root.joining != i) { Hands.join-mixes(root.joining, i); }
+                        root.joining = -1;
+                    }
+                }
+            }
             Pill {
                 x: root.replay-x + root.replay-width - self.width;
                 width: min(self.preferred-width, root.replay-width);
@@ -408,7 +433,7 @@ export component Library inherits Rectangle {
             even: true;
             current: root.tab;
             says: "Show";
-            picked(i) => { root.tab = i; Hands.tab-changed(); }
+            picked(i) => { root.tab = i; mix-table.stop-joining(); Hands.tab-changed(); }
         }
         field := Well {
             x: tabs.width + Theme.px(10);
@@ -480,8 +505,9 @@ export component Library inherits Rectangle {
             x: (root.tab == 0 ? field.x + field.width : tabs.width) + Theme.px(16);
             width: add.x - self.x - Theme.px(16);
             height: parent.height;
-            text: root.notice != "" ? root.notice : root.summary;
-            color: root.notice != "" ? Theme.coral : Theme.soft;
+            property <bool> joining: root.tab == 1 && mix-table.joining >= 0;
+            text: self.joining ? "Now add the mix that comes next. It has to start with the track this one ends with." : root.notice != "" ? root.notice : root.summary;
+            color: self.joining ? Theme.ink : root.notice != "" ? Theme.coral : Theme.soft;
         }
         add := Pill {
             x: parent.width - self.width;

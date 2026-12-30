@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["app", "crates/booth", "crates/controllers", "crates/library", "crates/mixes", "crates/mixlog", "crates/output", "crates/player"]
+members = ["app", "crates/booth", "crates/controllers", "crates/joiner", "crates/library", "crates/mixes", "crates/mixlog", "crates/output", "crates/player"]
 exclude = ["third_party"]
 
 [workspace.package]
@@ -12,6 +12,7 @@ repository = "https://github.com/baguilar1998/segue"
 [workspace.dependencies]
 segue-booth = { path = "crates/booth" }
 segue-controllers = { path = "crates/controllers" }
+segue-joiner = { path = "crates/joiner" }
 segue-library = { path = "crates/library" }
 segue-mixes = { path = "crates/mixes" }
 segue-mixlog = { path = "crates/mixlog" }

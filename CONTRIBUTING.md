@@ -16,6 +16,7 @@ Thanks for your interest. Segue is at an early stage, so opinions are as useful 
 | `crates/mixlog` | The format a mix is saved in |
 | `crates/player` | Plays, logs and replays moves on openDJ's engine |
 | `crates/mixes` | Keeps saved mixes in a folder |
+| `crates/joiner` | Joins two saved mixes on the track they share |
 | `crates/booth` | A practice session: recording, replaying, taking over |
 | `crates/controllers` | The DDJ-FLX4 |
 | `crates/library` | Finds and analyses music |

@@ -47,6 +47,12 @@ enum Fetch {
     },
 }
 
+/// Two mixes to make into one, in this order.
+struct Join {
+    mixes: [Saved; 2],
+    title: String,
+}
+
 /// What other threads have to tell.
 enum News {
     Event(Event),
@@ -55,6 +61,8 @@ enum News {
     Scanning(Option<String>),
     /// Loading or getting a replay ready has finished.
     Fetched,
+    /// Joining two mixes has finished.
+    Joined,
 }
 
 /// What changed since the last look, for the screen.
@@ -86,6 +94,7 @@ pub struct Studio {
     library: Arc<Library>,
     fetch: Option<Sender<Fetch>>,
     look: Option<Sender<PathBuf>>,
+    join: Option<Sender<Join>>,
     threads: Vec<JoinHandle<()>>,
     closing: Arc<AtomicBool>,
     news: Receiver<News>,
@@ -100,6 +109,7 @@ pub struct Studio {
     problem: Option<(String, Instant)>,
     scanning: Option<String>,
     fetching: usize,
+    joining: usize,
     /// Counts replays asked for and stopped, so that one that took a while to
     /// get ready isn't started after the DJ gave up on it.
     turn: Arc<AtomicU64>,
@@ -130,7 +140,15 @@ impl Studio {
             tell: tell.clone(),
             closing: closing.clone(),
         };
+        let (join, joins) = mpsc::channel();
+        let joiner = Joiner {
+            booth: booth.clone(),
+            library: library.clone(),
+            tell: tell.clone(),
+            closing: closing.clone(),
+        };
         let threads = vec![
+            thread("joiner", move || joiner.run(&joins))?,
             thread("tracks", move || fetcher.run(&jobs))?,
             thread("library", move || looker.run(&folders))?,
         ];
@@ -143,6 +161,7 @@ impl Studio {
             library,
             fetch: Some(fetch),
             look: Some(look),
+            join: Some(join),
             threads,
             closing,
             news,
@@ -160,6 +179,7 @@ impl Studio {
             problem: None,
             scanning: None,
             fetching: 0,
+            joining: 0,
             turn,
         };
         if hardware {
@@ -215,7 +235,7 @@ impl Studio {
                 settings::keep_output(&self.folder, &name)
                     .map_err(|e| format!("The sound output wasn't remembered: {e}"))
             }
-            Request::Record(true) => self.booth().record(&title()),
+            Request::Record(true) => self.booth().record(&title("Mix")),
             Request::Record(false) => {
                 self.mixes_changed = true;
                 self.booth().stop_recording().map(|_| ())
@@ -234,6 +254,10 @@ impl Studio {
                 self.booth().take_over()
             }
             Request::RenameMix { mix, title } => self.rename(mix, &title),
+            Request::Join { first, second } => {
+                self.join(first, second);
+                Ok(())
+            }
         };
         if let Err(problem) = result {
             self.say(problem);
@@ -264,6 +288,20 @@ impl Studio {
             from,
             turn,
         });
+    }
+
+    fn join(&mut self, first: usize, second: usize) {
+        let mix = |i: usize| self.mixes.get(i).cloned();
+        let (Some(first), Some(second), Some(join)) = (mix(first), mix(second), &self.join) else {
+            return;
+        };
+        let job = Join {
+            mixes: [first, second],
+            title: title("Set"),
+        };
+        if join.send(job).is_ok() {
+            self.joining += 1;
+        }
     }
 
     fn rename(&mut self, mix: usize, title: &str) -> Result<(), String> {
@@ -303,6 +341,10 @@ impl Studio {
                 News::Library => self.rows_changed = true,
                 News::Scanning(text) => self.scanning = text,
                 News::Fetched => self.fetching = self.fetching.saturating_sub(1),
+                News::Joined => {
+                    self.joining = self.joining.saturating_sub(1);
+                    self.mixes_changed = true;
+                }
             }
         }
         // A replay ends where the mix does.
@@ -405,7 +447,11 @@ impl Studio {
                 .or(output.problem),
             recording: self.booth().recording(),
             scanning: self.scanning.clone(),
-            busy: (self.fetching > 0).then(|| "Getting it ready".into()),
+            busy: match (self.fetching, self.joining) {
+                (0, 0) => None,
+                (0, _) => Some("Joining the mixes".into()),
+                _ => Some("Getting it ready".into()),
+            },
             replay: replaying.map(|(saved, at)| Replaying {
                 id: saved.id,
                 at,
@@ -424,6 +470,7 @@ impl Drop for Studio {
         // Without senders, the threads finish what they have and stop.
         self.fetch = None;
         self.look = None;
+        self.join = None;
         for thread in self.threads.drain(..) {
             _ = thread.join();
         }
@@ -486,7 +533,7 @@ impl Fetcher {
         }
         let tracks = match &self.ready {
             Some((id, tracks)) if *id == saved.id => tracks.clone(),
-            _ => self.tracks(saved)?,
+            _ => tracks_of(&self.booth, &self.library, &[saved])?,
         };
         self.booth.replay(saved, tracks.clone(), from)?;
         if !wanted() {
@@ -495,18 +542,23 @@ impl Fetcher {
         self.ready = Some((saved.id, tracks));
         Ok(())
     }
+}
 
-    /// Finds every track a mix used.
-    fn tracks(&self, saved: &Saved) -> Result<Tracks, String> {
-        let mut tracks = Tracks::default();
-        for need in self.booth.needs(saved)? {
-            let missing = || format!("This mix needs {}, which isn't in your library", need.title);
-            let entry = self
-                .library
+/// Finds every track these mixes used.
+fn tracks_of(booth: &Booth, library: &Library, mixes: &[&Saved]) -> Result<Tracks, String> {
+    let mut tracks = Tracks::default();
+    for saved in mixes {
+        for need in booth.needs(saved)? {
+            if tracks.get(&need.audio).is_some() {
+                continue;
+            }
+            let entry = library
                 .find(&need.audio)
                 .map_err(|e| e.to_string())?
-                .ok_or_else(missing)?;
-            let (audio, track) = self.library.load(entry.id).map_err(|e| e.to_string())?;
+                .ok_or_else(|| {
+                    format!("This mix needs {}, which isn't in your library", need.title)
+                })?;
+            let (audio, track) = library.load(entry.id).map_err(|e| e.to_string())?;
             if audio != need.audio {
                 return Err(format!(
                     "{} has changed since this mix was made",
@@ -515,7 +567,29 @@ impl Fetcher {
             }
             tracks.add(track)?;
         }
-        Ok(tracks)
+    }
+    Ok(tracks)
+}
+
+/// Joins mixes, on a thread of its own so that tracks still load meanwhile.
+struct Joiner {
+    booth: Arc<Booth>,
+    library: Arc<Library>,
+    tell: Sender<News>,
+    closing: Arc<AtomicBool>,
+}
+
+impl Joiner {
+    fn run(self, jobs: &Receiver<Join>) {
+        while let Ok(Join { mixes, title }) = jobs.recv() {
+            let [first, second] = &mixes;
+            let result = tracks_of(&self.booth, &self.library, &[first, second])
+                .and_then(|t| self.booth.join([first, second], &t, &title, &self.closing));
+            if let Err(problem) = result {
+                _ = self.tell.send(News::Problem(problem));
+            }
+            _ = self.tell.send(News::Joined);
+        }
     }
 }
 
@@ -607,10 +681,9 @@ fn mix_row(m: &Saved) -> MixRow {
     }
 }
 
-fn title() -> String {
-    jiff::ZonedDateTime::now()
-        .strftime("Mix, %-d %b %H:%M")
-        .to_string()
+fn title(what: &str) -> String {
+    let now = jiff::ZonedDateTime::now();
+    format!("{what}, {}", now.strftime("%-d %b %H:%M"))
 }
 
 /// What the screen draws of a track.

@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use opendj_engine::Track;
 use pickup::Pickup;
+use segue_joiner::Take;
 use segue_mixes::{Saved, Session, Shelf};
 use segue_mixlog::{Action, Control, Header, TrackRef};
 use segue_player::{record, Hands, Live, Monitor, OnDeck, Recorded, Replay, Tracks};
@@ -225,6 +226,30 @@ impl Booth {
             }
         }
         Ok(needs)
+    }
+
+    /// Joins two saved mixes on the track they share and saves the result.
+    /// The mixes themselves stay as they are. `tracks` needs every track of
+    /// both. This takes a while, so call it on a thread of its own. Set `stop`
+    /// to give up.
+    pub fn join(
+        &self,
+        [first, second]: [&Saved; 2],
+        tracks: &Tracks,
+        title: &str,
+        stop: &AtomicBool,
+    ) -> Result<Saved, String> {
+        let load = |saved| self.shelf.load(saved).map_err(|e| e.to_string());
+        let (a, b) = (load(first)?, load(second)?);
+        let take = |mix, saved: &Saved| Take {
+            mix,
+            start: saved.start,
+            end: saved.end.unwrap_or(saved.start),
+        };
+        let joined = segue_joiner::join(take(&a, first), take(&b, second), tracks, stop)?;
+        self.shelf
+            .keep(&joined.mix, title, joined.start, joined.end)
+            .map_err(|e| format!("The joined mix can't be saved: {e}"))
     }
 
     /// The saved mixes.

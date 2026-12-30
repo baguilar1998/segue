@@ -146,6 +146,21 @@ impl Shelf {
         Ok(mix)
     }
 
+    /// Saves a mix that wasn't recorded in a session here, such as two joined
+    /// ones. `mix` holds every move since its engine started, and `start` and
+    /// `end` are the frames the mix itself lies between.
+    pub fn keep(&self, mix: &Mix, title: &str, start: u64, end: u64) -> io::Result<Saved> {
+        let mut session = self.begin(&mix.header)?;
+        let mut out = io::BufWriter::new(&mut session);
+        for m in &mix.moves {
+            write_line(&mut out, m)?;
+        }
+        out.flush()?;
+        drop(out);
+        session.start(start, title)?;
+        session.stop(end)
+    }
+
     pub fn rename(&self, saved: &mut Saved, title: &str) -> io::Result<()> {
         let old = std::mem::replace(&mut saved.title, title.into());
         self.save(saved).inspect_err(|_| saved.title = old)

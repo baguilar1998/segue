@@ -216,6 +216,82 @@ fn from_a_folder_of_music_to_a_mix_taken_over() {
 }
 
 #[test]
+fn two_saved_mixes_become_one() {
+    let folder = Folder::new();
+    for (name, note) in [("Alpha", 55.0), ("Bravo", 65.4), ("Charlie", 49.0)] {
+        wav(&folder.music().join(format!("{name}.wav")), 124.0, note);
+    }
+    let mut desk = Desk::open(&folder);
+    desk.studio.add_folder(folder.music());
+    desk.until("analysed", |d| {
+        d.rows.len() == 3 && d.rows.iter().all(|r| r.bpm.is_some())
+    });
+    desk.until("quiet", |d| d.studio.status().scanning.is_none());
+
+    // Alpha into Bravo, then Bravo into Charlie from further on.
+    desk.studio.request(Request::Load { deck: 1, row: 0 });
+    desk.studio.request(Request::Load { deck: 2, row: 1 });
+    desk.until("loaded", |d| d.titles.iter().all(Option::is_some));
+    desk.act(Action::shared(Control::Crossfader, 0.5));
+    desk.studio.request(Request::Record(true));
+    desk.act(Action::deck(1, Control::Play, 1.0));
+    desk.hear(2.0);
+    desk.act(Action::deck(2, Control::Play, 1.0));
+    desk.hear(3.0);
+    desk.act(Action::deck(1, Control::Play, 0.0));
+    desk.hear(3.0);
+    desk.studio.request(Request::Record(false));
+    desk.studio.request(Request::Load { deck: 1, row: 2 });
+    desk.until("loaded", |d| d.titles[0].as_deref() == Some("Charlie"));
+    desk.act(Action::deck(2, Control::Seek, 20.0));
+    std::thread::sleep(Duration::from_millis(5));
+    desk.studio.request(Request::Record(true));
+    desk.hear(4.0);
+    desk.act(Action::deck(1, Control::Play, 1.0));
+    desk.hear(3.0);
+    desk.act(Action::deck(2, Control::Play, 0.0));
+    let last = desk.hear(2.0);
+    desk.studio.request(Request::Record(false));
+    desk.look();
+    assert_eq!((desk.mixes, desk.message()), (2, None));
+
+    // The newest is first in the list. The wrong way round, they don't fit.
+    desk.studio.request(Request::Join {
+        first: 0,
+        second: 1,
+    });
+    assert_eq!(
+        desk.studio.status().busy.as_deref(),
+        Some("Joining the mixes")
+    );
+    desk.until("refused", |d| d.studio.status().busy.is_none());
+    let told = desk.message().unwrap();
+    assert!(told.contains("ends with Charlie, but the second starts with Alpha"));
+    desk.studio.request(Request::Join {
+        first: 1,
+        second: 0,
+    });
+    desk.until("joined", |d| d.mixes == 3);
+
+    // It plays from the first track to the last, and Bravo from 6 to 20
+    // seconds in between.
+    desk.studio.request(Request::Replay { mix: 0, from: 0.0 });
+    desk.until("replaying", |d| d.studio.status().replay.is_some());
+    let replay = desk.studio.status().replay.unwrap();
+    assert!(replay.title.starts_with("Set, "), "{}", replay.title);
+    assert!((25.0..33.0).contains(&replay.length), "{}", replay.length);
+    desk.studio.request(Request::StopReplay);
+    let from = replay.length - 2.0;
+    desk.studio.request(Request::Replay { mix: 0, from });
+    desk.until("replaying", |d| d.studio.status().replay.is_some());
+    assert_eq!(desk.titles[0].as_deref(), Some("Charlie"));
+    let again = desk.hear(1.0);
+    let loud = |s: &[f32]| (s.iter().map(|v| v * v).sum::<f32>() / s.len() as f32).sqrt();
+    let (now, then) = (loud(&again), loud(&last[..again.len()]));
+    assert!((now - then).abs() < 0.1 * then, "{now} {then}");
+}
+
+#[test]
 fn a_replay_ends_with_its_mix_and_can_be_called_off() {
     let folder = Folder::new();
     let mut desk = Desk::open(&folder);
