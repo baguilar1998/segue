@@ -60,6 +60,18 @@ impl Player {
         self.controls.monitor(self.registry.clone(), Arc::new(now))
     }
 
+    /// The same, but each deck's place is where the last step left it, not
+    /// where the sound must have got to by now. For working something out
+    /// faster than it plays.
+    pub fn exact_monitor(&self) -> Monitor {
+        let positions = self.engine.visual_positions();
+        // Every step from here on is later than this, and the engine only
+        // guesses ahead from a step to a later time.
+        let then = Instant::now();
+        let at = move |deck| positions.position(deck, then);
+        self.controls.monitor(self.registry.clone(), Arc::new(at))
+    }
+
     /// Does what the DJ did. It is heard from the next step. A load needs the
     /// track, which someone else must keep hold of too: the engine may not
     /// free it.

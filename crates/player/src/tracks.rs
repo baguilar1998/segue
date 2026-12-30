@@ -88,8 +88,13 @@ fn saved_cues(t: &Track) -> Vec<(u8, f64)> {
 }
 
 fn cue(&(pad, seconds): &(u8, f64)) -> Hotcue {
+    hot_cue(usize::from(pad.max(1)) - 1, seconds)
+}
+
+/// A plain hot cue on a pad, counting from 0.
+pub fn hot_cue(number: usize, seconds: f64) -> Hotcue {
     Hotcue {
-        number: usize::from(pad.max(1)) - 1,
+        number,
         seconds,
         ..Default::default()
     }

@@ -9038,6 +9038,7 @@ name = "segue-booth"
 version = "0.0.1"
 dependencies = [
  "opendj-engine",
+ "segue-joiner",
  "segue-mixes",
  "segue-mixlog",
  "segue-player",
@@ -9048,6 +9049,15 @@ name = "segue-controllers"
 version = "0.0.1"
 dependencies = [
  "midir",
+ "segue-mixlog",
+ "segue-player",
+]
+
+[[package]]
+name = "segue-joiner"
+version = "0.0.1"
+dependencies = [
+ "opendj-engine",
  "segue-mixlog",
  "segue-player",
 ]

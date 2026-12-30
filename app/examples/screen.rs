@@ -533,6 +533,17 @@ impl Engine {
                 self.mixes[mix].title = title;
                 screen.set_mixes(self.mixes.clone());
             }
+            Request::Join { first, second } => {
+                let (a, b) = (&self.mixes[first], &self.mixes[second]);
+                let joined = MixRow {
+                    id: self.mixes.iter().map(|m| m.id).max().unwrap_or(0) + 1,
+                    title: "Set".into(),
+                    tracks: format!("{}, {}", a.tracks, b.tracks),
+                    ..a.clone()
+                };
+                self.mixes.insert(0, joined);
+                screen.set_mixes(self.mixes.clone());
+            }
             Request::Record(on) => self.status.recording = on.then_some(Duration::ZERO),
         }
     }

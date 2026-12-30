@@ -30,7 +30,7 @@ pub use monitor::{DeckView, MixerView, Monitor};
 pub use player::{Difference, Player, State, Stepper};
 pub use refusal::Refusal;
 pub use replay::{Replay, ReplayError};
-pub use tracks::{fingerprint, Tracks};
+pub use tracks::{fingerprint, hot_cue, Tracks};
 
 /// Frames per engine step: 1.3 ms at 48 kHz.
 pub const STEP: usize = 64;

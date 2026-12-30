@@ -8,6 +8,7 @@ repository.workspace = true
 
 [dependencies]
 opendj-engine.workspace = true
+segue-joiner.workspace = true
 segue-mixes.workspace = true
 segue-mixlog.workspace = true
 segue-player.workspace = true

@@ -9,7 +9,7 @@
 
 Segue (say "SEG-way") is for the hours between gigs. It records what your hands do while you mix, plays it back move by move, and shows you where a transition could be better.
 
-> **Status: early.** The decks, music library, recording, replay and take-over work in automated tests, and you can run the app from source. It has not been tried with a real DDJ-FLX4 yet, and there is no installer.
+> **Status: early.** The decks, music library, recording, replay and take-over work in automated tests, and you can run the app from source. The decks have been tried on a real DDJ-FLX4, but recording and replay have not yet, and there is no installer.
 
 ![Segue's decks: two scrolling waveforms, a deck on each side, a mixer between them, effects and the track list](docs/images/perform.jpg)
 
@@ -67,10 +67,10 @@ The first build downloads openDJ's source and takes several minutes. In the app,
 ## Roadmap
 
 - [x] Prove that a saved mix replays exactly
-- [ ] Usable decks with the DDJ-FLX4 (built, not yet tried on a real one)
+- [ ] Usable decks with the DDJ-FLX4 (built and tried on a real one, still to try: hot cue pads)
 - [ ] Save, replay and take over (built, still to add: comparing two takes)
 - [ ] Phrase map (shows sections, what plays in them and what to do next, still to add: corrections)
-- [ ] Set builder
+- [ ] Set builder (joins two saved mixes on a shared track, still to add: phrase jumps, finding a whole set and export)
 - [ ] Measured coach
 - [ ] Local AI explanations and video import
 

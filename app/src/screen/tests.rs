@@ -353,6 +353,32 @@ fn mixes_are_renamed_in_place() {
 }
 
 #[test]
+fn a_mix_is_joined_to_the_one_picked_before_it() {
+    let (screen, asked) = screen();
+    let mut list = mixes();
+    list[1].title = "Later one".into();
+    screen.set_mixes(list);
+    screen.show_mixes();
+    show(&screen, &deck(), &Status::default());
+    click(&screen, "Join another mix to Warm-up");
+    click(&screen, "Cancel joining");
+    click(&screen, "Join another mix to Warm-up");
+    assert_eq!(asked.take(), []);
+    click(&screen, "Add Later one");
+    let join = Request::Join {
+        first: 0,
+        second: 1,
+    };
+    assert_eq!(asked.take(), [join]);
+    // It starts over, and does so too when the list changes.
+    click(&screen, "Join another mix to Warm-up");
+    screen.set_mixes(mixes()[..2].to_vec());
+    show(&screen, &deck(), &Status::default());
+    click(&screen, "Join another mix to Warm-up");
+    assert_eq!(asked.take(), []);
+}
+
+#[test]
 fn the_sound_output_is_chosen_from_a_list() {
     let (screen, asked) = screen();
     let status = Status {

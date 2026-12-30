@@ -102,6 +102,12 @@ pub enum Request {
         mix: usize,
         title: String,
     },
+    /// Join two saved mixes into a new one, the second after the first, by
+    /// their places in the last [`Screen::set_mixes`].
+    Join {
+        first: usize,
+        second: usize,
+    },
 }
 
 /// A track on a deck.
@@ -645,6 +651,10 @@ impl Inner {
                 });
             }
         });
+        on!(on_join_mixes, |me, first, second| me.ask(Request::Join {
+            first: first as usize,
+            second: second as usize,
+        }));
         on!(on_locked, |me| me.tell(
             "The mix is playing the decks. Take over to use them yourself."
         ));
