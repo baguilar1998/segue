@@ -12,6 +12,7 @@
 mod database;
 mod error;
 mod list;
+mod parts;
 mod scan;
 mod sound;
 
@@ -22,6 +23,7 @@ use rusqlite::{params, Connection};
 
 pub use error::Error;
 pub use list::{Column, Entry, Sort};
+pub use parts::{sections, Section};
 pub use scan::{Progress, Summary};
 
 /// How many hot cues a track has.

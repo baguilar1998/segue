@@ -9,6 +9,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use segue_library::Section;
 use segue_mixlog::{Action, Control};
 use segue_player::{DeckView, MixerView};
 use slint::{
@@ -27,8 +28,8 @@ mod ui {
 }
 
 use ui::{
-    DeckControls, DeckNow, DecksWindow, Hands, Line, MixLine, MixerControls, Move, Pad, ReplayNow,
-    Shared, Theme, Tile, TrackText,
+    DeckControls, DeckNow, DecksWindow, Hands, Line, MixLine, MixerControls, Move, Pad, Part,
+    ReplayNow, Shared, Theme, Tile, TrackText,
 };
 
 /// Beat effects: the log's names and what the screen calls them.
@@ -116,6 +117,8 @@ pub struct TrackInfo {
     pub bins_per_second: f64,
     /// Every beat, in seconds and in order. The first is taken to start a bar.
     pub beats: Vec<f64>,
+    /// Its parts, in order.
+    pub sections: Vec<Section>,
 }
 
 /// A track in the library.
@@ -341,6 +344,12 @@ impl Screen {
                     key: t.key.as_str().into(),
                 }),
         );
+        let parts = track.as_deref().map_or(Vec::new(), parts);
+        let parts = ModelRc::from(parts.as_slice());
+        match i {
+            0 => inner.ui.set_parts_one(parts),
+            _ => inner.ui.set_parts_two(parts),
+        }
         let mut side = inner.sides[i].borrow_mut();
         side.track = track;
         side.steady = Steady::default();
@@ -797,6 +806,7 @@ impl Inner {
                 offset: (offset as f64 / real) as f32,
                 loop_start: along(from),
                 loop_width: along(to) - along(from),
+                per_second: (zoom.per_second / real) as f32,
                 loop_from: (from / length) as f32,
                 loop_share: ((to - from) / length) as f32,
             },
@@ -898,6 +908,38 @@ impl Inner {
             (None, false) => format!("{} {tracks}", clock::count(n)),
         };
         self.ui.set_summary(words.into());
+    }
+}
+
+/// A track's sections as the waveforms show them.
+fn parts(track: &TrackInfo) -> Vec<Part> {
+    let length = track.duration.max(0.001);
+    let part = |s: &Section| {
+        let playing = playing(s);
+        Part {
+            start: s.start as f32,
+            length: (s.end - s.start) as f32,
+            from: (s.start / length) as f32,
+            share: ((s.end - s.start) / length) as f32,
+            fullness: i32::from(s.drums) + i32::from(s.bass) + i32::from(s.melody),
+            name: s.name.as_str().into(),
+            playing: playing.into(),
+        }
+    };
+    track.sections.iter().map(part).collect()
+}
+
+/// What plays in a section, such as "Drums and bass".
+fn playing(s: &Section) -> &'static str {
+    match (s.drums, s.bass, s.melody) {
+        (true, true, true) => "Drums, bass and melody",
+        (true, true, false) => "Drums and bass",
+        (true, false, true) => "Drums and melody",
+        (false, true, true) => "Bass and melody",
+        (true, false, false) => "Drums only",
+        (false, true, false) => "Bass only",
+        (false, false, true) => "Melody only",
+        (false, false, false) => "Quiet",
     }
 }
 

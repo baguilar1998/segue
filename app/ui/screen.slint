@@ -1,5 +1,5 @@
 import {
-    DeckControls, DeckNow, Hands, Line, MixLine, MixerControls, Move, Pad, ReplayNow, Shared, Theme, Tile, TrackText,
+    DeckControls, DeckNow, Hands, Line, MixLine, MixerControls, Move, Pad, Part, ReplayNow, Shared, Theme, Tile, TrackText,
 } from "theme.slint";
 import { Chevron, Label, Lamp, Pill, Press, Well } from "parts.slint";
 import { Outputs } from "outputs.slint";
@@ -29,6 +29,8 @@ export component DecksWindow inherits Window {
     in property <[DeckNow]> now;
     in property <[Pad]> pads-one;
     in property <[Pad]> pads-two;
+    in property <[Part]> parts-one;
+    in property <[Part]> parts-two;
     in property <[Tile]> tiles-one;
     in property <[Tile]> tiles-two;
     in property <image> one-ahead;
@@ -228,6 +230,7 @@ export component DecksWindow inherits Window {
                 deck: 1;
                 loaded: root.tracks[0].loaded;
                 tiles: root.tiles-one;
+                parts: root.parts-one;
                 pads: root.pads-one;
                 now: root.now[0];
             }
@@ -238,6 +241,7 @@ export component DecksWindow inherits Window {
                 deck: 2;
                 loaded: root.tracks[1].loaded;
                 tiles: root.tiles-two;
+                parts: root.parts-two;
                 pads: root.pads-two;
                 now: root.now[1];
             }
@@ -261,6 +265,7 @@ export component DecksWindow inherits Window {
             controls: root.controls[0];
             now: root.now[0];
             pads: root.pads-one;
+            parts: root.parts-one;
             overview-ahead: root.one-ahead;
             overview-played: root.one-played;
             loop-sizes: root.loop-sizes;
@@ -286,6 +291,7 @@ export component DecksWindow inherits Window {
             controls: root.controls[1];
             now: root.now[1];
             pads: root.pads-two;
+            parts: root.parts-two;
             overview-ahead: root.two-ahead;
             overview-played: root.two-played;
             loop-sizes: root.loop-sizes;

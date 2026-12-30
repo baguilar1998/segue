@@ -74,6 +74,8 @@ export struct DeckNow {
     lamps: int,
     // Where the track starts in the scrolling waveform, from its left edge.
     offset: length,
+    // How far the scrolling waveform goes in a second of the track.
+    per-second: length,
     // The loop that is on, from the track's start. No width is no loop.
     loop-start: length,
     loop-width: length,
@@ -89,6 +91,20 @@ export struct Pad {
     x: length,
     // As a share of the track.
     share: float,
+}
+
+// A section of a track, such as its intro.
+export struct Part {
+    // In seconds.
+    start: float,
+    length: float,
+    // As shares of the track.
+    from: float,
+    share: float,
+    // How many of drums, bass and melody play.
+    fullness: int,
+    name: string,
+    playing: string,
 }
 
 export struct Tile { ahead: image, played: image, x: length, width: length }

@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use opendj_engine::track::MarkerKind;
 use opendj_engine::{Audio, BeatGrid, GridMarker, Hotcue, Track};
 use segue_mixlog::{Beats, TrackRef};
 
@@ -34,9 +35,10 @@ pub struct Tracks(BTreeMap<String, Arc<Track>>);
 impl Tracks {
     /// Adds a decoded track and returns its fingerprint.
     ///
-    /// Only what a mix writes down is kept: its beats, key and hot cues. Anything else openDJ's library
-    /// knows, such as a gain of its own, would change the sound without the
-    /// log saying so.
+    /// Only what a mix writes down is kept: its beats, key and hot cues.
+    /// Anything else openDJ's library knows, such as a gain of its own, would
+    /// change the sound without the log saying so. Phrases stay too, for the
+    /// screen: the engine doesn't play by them.
     pub fn add(&mut self, mut track: Track) -> Result<String, String> {
         let audio = track
             .audio
@@ -46,7 +48,10 @@ impl Tracks {
         let id = fingerprint(audio);
         track.duration = audio.len() as f64 / f64::from(audio.sample_rate);
         let cues = saved_cues(&track);
+        let mut phrases = std::mem::take(&mut track.info.markers);
+        phrases.retain(|m| m.kind == MarkerKind::Phrase);
         track.info = Default::default();
+        track.info.markers = phrases;
         track.info.hotcues = cues.iter().map(cue).collect();
         self.0.insert(id.clone(), Arc::new(track));
         Ok(id)

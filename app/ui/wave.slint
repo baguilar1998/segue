@@ -1,6 +1,6 @@
 // The scrolling waveforms and the whole-track overview.
 
-import { DeckNow, Hands, Pad, Theme, Tile } from "theme.slint";
+import { DeckNow, Hands, Pad, Part, Theme, Tile } from "theme.slint";
 import { Label } from "parts.slint";
 
 component Strip inherits Rectangle {
@@ -26,6 +26,7 @@ export component Lane inherits Rectangle {
     in property <bool> loaded;
     in property <[Tile]> tiles;
     in property <[Pad]> pads;
+    in property <[Part]> parts;
     in property <DeckNow> now;
     in property <bool> looping: root.now.loop-width > 0;
     property <length> middle: floor(root.width / 2 / 1px) * 1px;
@@ -92,6 +93,36 @@ export component Lane inherits Rectangle {
             }
         }
     }
+    // Each section's name waits at its start, then stays beside the playhead
+    // for as long as the section plays.
+    for part in root.parts: section := Rectangle {
+        property <length> from: root.now.offset + part.start * root.now.per-second;
+        property <length> to: self.from + part.length * root.now.per-second;
+        property <bool> playing: self.from <= root.middle;
+        visible: root.loaded && self.to > root.middle && self.from < root.width;
+        x: self.playing ? root.middle : self.from;
+        width: max(0px, min(self.to, root.width) - self.x);
+        y: root.deck == 1 ? 0px : root.height - root.flags;
+        height: root.flags;
+        clip: true;
+        if !section.playing: Rectangle {
+            x: 0; width: 1px;
+            background: #ffffff60;
+        }
+        // Covers a hot cue's flag passing under it, but not one at its start.
+        Rectangle {
+            x: words.x - Theme.px(4);
+            width: words.width + Theme.px(8);
+            background: Theme.well;
+        }
+        words := HorizontalLayout {
+            x: section.playing ? Theme.px(8) : Theme.px(28);
+            width: self.preferred-width;
+            spacing: Theme.px(7);
+            if part.name != "": Label { text: part.name; font-size: Theme.pt(12.5); font-weight: 700; color: section.playing ? Theme.deck(root.deck) : Theme.soft; }
+            Label { text: part.playing; font-size: Theme.pt(12.5); font-weight: 500; color: section.playing ? Theme.ink : Theme.soft; }
+        }
+    }
     if !root.loaded: Label {
         text: "Deck " + root.deck + " is empty";
         color: Theme.faint;
@@ -111,10 +142,13 @@ export component Overview inherits Rectangle {
     in property <image> ahead;
     in property <image> played;
     in property <[Pad]> pads;
+    in property <[Part]> parts;
     in property <DeckNow> now;
     property <length> marks: Theme.px(9);
+    // Room for the sections, below.
+    property <length> strip: Theme.px(5);
     property <length> at: round(root.width / 1px * root.now.played) * 1px;
-    out property <length> wave-height: root.height - root.marks;
+    out property <length> wave-height: root.height - root.marks - root.strip;
 
     accessible-role: slider;
     accessible-label: "Deck " + root.deck + " place in the track";
@@ -142,6 +176,16 @@ export component Overview inherits Rectangle {
         height: root.wave-height;
         clip: true;
         Image { x: -root.at; y: 0; width: root.width; height: parent.height; source: root.ahead; image-fit: fill; }
+    }
+    for part in root.parts: Rectangle {
+        visible: root.loaded;
+        x: root.width * part.from;
+        width: max(1px, root.width * part.share - 2px);
+        y: root.height - self.height;
+        height: Theme.px(3);
+        border-radius: self.height / 2;
+        // The more that plays, the brighter.
+        background: Theme.deck(root.deck).with-alpha(0.15 + 0.25 * part.fullness);
     }
     for pad in root.pads: Rectangle {
         visible: root.loaded && pad.set;

@@ -36,6 +36,7 @@ fn track() -> Arc<TrackInfo> {
         waveform: vec![[90, 60, 30, 100]; 20_000],
         bins_per_second: 100.0,
         beats: (0..400).map(|b| f64::from(b) * 0.5).collect(),
+        sections: Vec::new(),
     })
 }
 
@@ -372,6 +373,31 @@ fn the_sound_output_is_chosen_from_a_list() {
     let left =
         ElementHandle::find_by_accessible_label(&screen.0.ui, "Play through MacBook Pro Speakers");
     assert_eq!(left.count(), 0, "the list closes");
+}
+
+#[test]
+fn sections_say_what_plays_in_them() {
+    let (screen, _) = screen();
+    let mut track = (*track()).clone();
+    let section = |start, end, name: &str, bass| Section {
+        start,
+        end,
+        name: name.into(),
+        drums: true,
+        bass,
+        melody: false,
+    };
+    track.sections = vec![
+        section(0.0, 50.0, "Intro", false),
+        section(50.0, 200.0, "Drop", true),
+    ];
+    screen.set_track(1, Some(Arc::new(track)));
+    let parts: Vec<_> = screen.0.ui.get_parts_one().iter().collect();
+    assert_eq!(parts[0].playing, "Drums only");
+    assert_eq!(parts[1].playing, "Drums and bass");
+    assert_eq!((parts[1].from, parts[1].share), (0.25, 0.75));
+    screen.set_track(1, None);
+    assert_eq!(screen.0.ui.get_parts_one().row_count(), 0);
 }
 
 #[test]

@@ -638,6 +638,7 @@ fn info(track: &opendj_engine::Track) -> TrackInfo {
         waveform: bins.map_or(Vec::new(), |bins| bins.iter().map(bands).collect()),
         bins_per_second: track.waveform.bins_per_second,
         beats,
+        sections: segue_library::sections(track),
     }
 }
 

@@ -799,3 +799,85 @@ fn a_locked_folder_does_not_make_its_tracks_missing() {
     assert_eq!((sum.missing, sum.failed.len()), (0, 1), "{sum:?}");
     assert!(!s.named("a").missing);
 }
+
+/// Four beats to the bar at 120 BPM, with the parts asked for in every 16.
+fn song_of(parts: &[[bool; 3]]) -> Vec<f32> {
+    let rate = f64::from(RATE);
+    let tone = |t: f64, hz: f64| (t * hz * std::f64::consts::TAU).sin();
+    (0..(parts.len() as f64 * 32.0 * rate) as usize)
+        .flat_map(|i| {
+            let t = i as f64 / rate;
+            let [drums, bass, melody] = parts[((t / 32.0) as usize).min(parts.len() - 1)];
+            let (beat, half) = (t % 0.5, (t + 0.25) % 0.5);
+            let mut sound = 0.0;
+            if drums {
+                sound += 0.6 * tone(beat, 55.0) * (-beat * 25.0).exp();
+                let noise = tone(t * t * 1e4, 7919.0);
+                sound += 0.15 * noise * (-half * 60.0).exp();
+            }
+            if bass {
+                // A note on every eighth, with a gap before the next.
+                let note = t % 0.25;
+                sound += 0.3 * tone(t, 82.0) * if note < 0.2 { 1.0 } else { 0.0 };
+            }
+            if melody {
+                let hz = [440.0, 523.0, 659.0, 587.0][(t * 2.0) as usize % 4];
+                sound += 0.2 * tone(t, hz);
+            }
+            [sound as f32; 2]
+        })
+        .collect()
+}
+
+#[test]
+fn it_hears_what_plays_in_each_section() {
+    let s = Setup::new();
+    let parts = [
+        [true, false, false],
+        [true, true, false],
+        [true, true, true],
+        [false, false, true],
+        [false, true, false],
+        [false, true, true],
+        [true, false, true],
+        [true, false, false],
+    ];
+    save(&s.at("parts.wav"), &song_of(&parts));
+    s.scan();
+    let (_, mut track) = s.lib.load(s.named("parts").id).unwrap();
+    assert!((track.bpm - 120.0).abs() < 0.1, "{}", track.bpm);
+    // Where the sections are is openDJ's guess, so use the real ones here.
+    let marker = track.info.markers[0].clone();
+    track.info.markers = (0..parts.len())
+        .map(|n| {
+            let mut m = marker.clone();
+            m.seconds = n as f64 * 32.0;
+            m.end = Some(m.seconds + 32.0);
+            m
+        })
+        .collect();
+    let heard: Vec<_> = segue_library::sections(&track)
+        .iter()
+        .map(|s| [s.drums, s.bass, s.melody])
+        .collect();
+    assert_eq!(heard, parts);
+
+    // One long phrase is cut where something comes in or drops out.
+    track.info.markers.truncate(1);
+    track.info.markers[0].end = Some(track.duration);
+    let cut = segue_library::sections(&track);
+    assert_eq!(cut.len(), parts.len());
+    for (n, (s, plays)) in cut.iter().zip(parts).enumerate() {
+        assert_eq!([s.drums, s.bass, s.melody], plays);
+        assert!((s.start - n as f64 * 32.0).abs() < 0.2, "{}", s.start);
+    }
+
+    track.info.markers.clear();
+    let unnamed = segue_library::sections(&track);
+    assert_eq!(unnamed.len(), parts.len());
+    assert!(unnamed.iter().all(|s| s.name.is_empty()));
+
+    // Without beats there are no bars to listen to.
+    track.bpm = 0.0;
+    assert!(segue_library::sections(&track).is_empty());
+}
