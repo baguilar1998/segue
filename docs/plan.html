@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Segue plan</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@400;500;600&display=swap">
+<style>
+:root{--bg:#171b1b;--panel:#1e2323;--well:#111414;--ink:#e9eeec;--soft:#a5b0ad;--line:#343c3b;--a:#6fe0a2;--hero:#cfd8d5;--mint:#6fe0a2;--warm:#ff9079;--cond:"Barlow Semi Condensed","DIN Condensed","Arial Narrow",sans-serif}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px;background:#171b1b}
+body{color-scheme:dark;margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.55 Barlow,"Helvetica Neue",Arial,sans-serif;overflow-x:clip}
+.band{padding:clamp(40px,5vw,80px) max(4vw,16px)}
+.in{max-width:1180px;margin:auto}
+h1,h2{font-family:var(--cond);font-weight:600;letter-spacing:-.01em;line-height:1.05;margin:0;text-wrap:balance}
+h1{font-size:clamp(34px,4.2vw,50px)}h2{font-size:clamp(28px,3.4vw,40px);margin-bottom:18px;max-width:26ch}
+h3{font-size:19px;line-height:1.3;font-weight:600;margin:30px 0 8px}
+p,li{max-width:68ch}p{margin:0 0 14px}ul,ol{padding-left:20px;margin:0 0 14px}li{margin-bottom:6px}
+b{font-weight:600}a{color:inherit;text-underline-offset:3px}
+:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
+.hero{background:#343b3b;padding-top:clamp(24px,3vw,44px);padding-bottom:clamp(30px,3.4vw,52px)}
+.hero .in{max-width:1340px}
+.intro{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:12px 48px;align-items:end;margin-bottom:28px}
+.intro p{font-size:17px;color:#c6cfcc;margin:0;max-width:60ch}
+.hero small{display:block;margin-top:18px;font-size:14px;color:#c6cfcc}
+.links{display:flex;gap:2px;background:#171b1b;border-bottom:1px solid var(--line);padding:0 max(4vw,16px)}
+.links a{flex:none;padding:14px 11px;text-decoration:none;white-space:nowrap;font-weight:500;font-size:15px;color:var(--soft)}.links a:hover{color:var(--ink)}
+@media(min-width:900px){.links{position:sticky;top:0;z-index:5}}
+.alt{background:var(--panel)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:0 48px;align-items:start}
+.scroll,pre{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15.5px;line-height:1.45}
+th,td{text-align:start;vertical-align:top;padding:12px 14px 12px 0;border-bottom:1px solid var(--line)}
+th{font-weight:500;color:var(--soft);font-size:14px}td:first-child{font-weight:600}
+.code{position:relative;margin:0 0 18px}
+pre{margin:0;background:var(--well);padding:18px;font:13.5px/1.55 ui-monospace,Menlo,Consolas,monospace;border-radius:16px;max-height:560px}
+.code button{position:absolute;right:8px;top:8px}
+button,select,input{font:inherit;color:inherit}
+button,select{min-height:44px;border:0;background:linear-gradient(#2b3131,#202525);box-shadow:0 2px 5px #0007,inset 0 1px #ffffff14;border-radius:12px;padding:0 14px;cursor:pointer;font-weight:500;font-size:15px}
+button:disabled{opacity:.4;cursor:default}
+figure{margin:0 0 22px}figcaption{color:var(--soft);font-size:15px;margin-top:8px;max-width:68ch}
+figure svg{display:block;width:100%;min-width:720px;height:auto}
+code{font:0.9em ui-monospace,Menlo,monospace;overflow-wrap:anywhere}pre code{overflow-wrap:normal;font:inherit}
+.steps{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:26px 28px;margin-top:22px}
+.steps li{border-top:2px solid var(--mint);padding-top:12px;margin:0}.steps b{display:block;font-size:19px;line-height:1.25;margin-bottom:6px}
+.steps span{display:block;margin-top:8px;color:var(--soft);font-size:15px}
+.ask{background:var(--mint);color:#0c1a13}
+.defs{position:absolute;width:0;height:0}
+
+/* ---------- the instrument ---------- */
+.app{--tx:#e6ebe9;--mu:#95a19e;--scr:#0d0f0f;--up:linear-gradient(#262c2c,#191d1d);--drop:0 5px 12px #0009,0 1px 2px #000a,inset 0 1px #ffffff17;--in:inset 0 2px 7px #000c,0 1px #ffffff0d;
+container-type:inline-size;background:linear-gradient(#1f2424,#141717);color:var(--tx);border-radius:34px;box-shadow:0 40px 80px -24px #000c,0 2px 0 #ffffff14 inset;font-size:14.5px;line-height:1.35;padding:18px}
+.app p{margin:0}.app .num{font-variant-numeric:tabular-nums}.mu{color:var(--mu)}.d1{color:var(--mint)}.d2{color:#f0f4f2}
+.app h4{margin:0;font-size:17px;font-weight:600}
+.tbar{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:center;padding:0 6px 16px}
+.tbar>strong{font:600 19px var(--cond)}
+.nav{display:flex;gap:2px;background:var(--scr);box-shadow:var(--in);border-radius:24px;padding:4px;overflow-x:auto}
+.app .nav button{background:none;box-shadow:none;color:var(--mu);border-radius:20px;min-height:44px;padding:0 17px;flex:none}
+.app .nav button[aria-selected=true]{background:var(--up);box-shadow:var(--drop);color:var(--tx)}
+.st{display:flex;gap:16px;align-items:center;justify-content:flex-end;white-space:nowrap}
+.led{display:inline-block;width:9px;height:9px;border-radius:9px;background:#0a0c0c;box-shadow:inset 0 1px 2px #000,0 1px #ffffff12;flex:none}
+.led.on,[aria-pressed=true]>.led{background:var(--mint);box-shadow:0 0 9px #6fe0a288}.led.w,#rec[aria-pressed=true]>.led{background:var(--warm);box-shadow:0 0 9px #ff907988}
+.app #rec{display:flex;gap:9px;align-items:center;border-radius:22px}
+.view{display:grid;gap:14px}.view[hidden]{display:none}
+.pn{background:linear-gradient(#232929,#1a1f1f);border-radius:24px;box-shadow:0 6px 16px #0007,inset 0 1px #ffffff12;padding:18px}
+.scr{background:var(--scr);box-shadow:var(--in);border-radius:20px;overflow:hidden}
+.scr canvas{display:block;width:100%}
+.wv{position:relative}.wv canvas{height:104px;cursor:grab;touch-action:pan-y}
+.wv::after{content:"";position:absolute;left:calc(50% - 1px);top:28px;bottom:28px;width:2px;border-radius:2px;background:#fff;pointer-events:none}
+.tip{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:11px 12px 11px 18px}.tip p{flex:1 1 380px;max-width:none}
+.sm{min-height:44px!important;border-radius:22px!important}
+.rig{display:grid;grid-template-columns:minmax(0,1fr) 312px minmax(0,1fr);gap:14px}
+.dk{display:grid;gap:14px;align-content:space-between}
+.dh{display:flex;gap:12px;align-items:center}.dh>div{flex:1}.dh b{display:block;font-size:19px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nr{flex:none;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font:600 19px var(--cond);background:var(--scr);box-shadow:var(--in),0 0 0 2px currentColor}
+.app .bp{flex:none;text-align:right;font:600 31px/1 var(--cond);letter-spacing:.01em}.bp span{display:block;font:400 14px/1.4 Barlow,Arial,sans-serif;color:var(--mu)}
+.map{padding:10px 12px 9px}.map canvas{height:112px;cursor:pointer}.map p{margin-top:7px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.bd{display:grid;grid-template-columns:minmax(0,1fr) 148px 46px;gap:16px;align-items:stretch}
+.jog{display:grid;place-items:center}.jog svg{width:100%;max-width:248px;display:block;cursor:grab;touch-action:none;overflow:visible}
+.pads{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.app .pads button{min-height:50px;padding:5px 9px;font-size:14px;line-height:1.15;text-align:left;display:flex;flex-direction:column;justify-content:space-between;background:var(--up);box-shadow:var(--drop)}
+.pads button>span:first-child{white-space:nowrap}.pads .pf{display:flex;width:100%;justify-content:space-between;align-items:center;color:var(--mu)}
+.app .pads button:active{box-shadow:var(--in)}
+.tp{display:grid;grid-template-rows:auto 1fr auto;gap:9px;justify-items:center}
+.app .rb{width:46px;height:46px;min-height:0;padding:0;border-radius:50%;background:var(--up);box-shadow:var(--drop),0 0 0 2px #0c0e0e;font:600 14px var(--cond);flex:none}
+.app .rb.big{width:68px;height:68px;font-size:18px}
+.app .rb[aria-pressed=true]{color:var(--mint);box-shadow:var(--drop),0 0 0 2px var(--mint)}
+.app .play[aria-pressed=true]{background:radial-gradient(circle at 50% 80%,#92f0bb,#4fc386);color:#0d2016;box-shadow:0 0 22px #6fe0a240,0 0 0 2px #0c0e0e}
+.app .play svg{width:26px;height:26px;fill:currentColor;display:block;margin:auto}
+.ts{display:flex;align-items:center;gap:13px}
+.seg{display:flex;background:var(--scr);box-shadow:var(--in);border-radius:24px;padding:4px;overflow-x:auto}
+.app .seg button{background:none;box-shadow:none;color:var(--mu);border-radius:20px;flex:1 0 auto;padding:0 11px;font-size:14.5px}
+.app .seg button[aria-pressed=true]{background:var(--up);box-shadow:var(--drop);color:var(--tx)}
+.ts .seg{margin-left:auto}
+.kn{touch-action:none;cursor:ns-resize;border-radius:50%;width:74px;height:74px;display:block}.kn svg{width:100%;height:100%;display:block;overflow:visible}
+.kn text{font:500 14px var(--cond);fill:#b4bfbc;text-anchor:middle}
+.fd{position:relative;width:46px;height:100%;min-height:138px;touch-action:none;cursor:ns-resize;border-radius:14px;
+background:linear-gradient(#0a0c0c,#0a0c0c) 50%/5px 100% no-repeat,repeating-linear-gradient(#0000 0 11px,#3b4443 11px 12px) 50% 0/26px 100% no-repeat}
+.fd.z::after{content:"";position:absolute;left:5px;right:5px;top:50%;height:2px;background:#dfe6e3}
+.th{position:absolute;width:38px;height:38px;border-radius:50%;background:radial-gradient(circle,#1b2020 52%,#0c0e0e 54%,#2b3232 57%,#1c2121);box-shadow:0 5px 10px #000b,inset 0 1px #ffffff1c;z-index:1}
+.fd .th{left:4px;transform:translateY(50%)}
+.mx{display:grid;grid-template-columns:1fr 62px 1fr;gap:12px 8px;justify-items:center;align-content:space-between}
+.kc{display:grid;gap:3px;justify-items:center}
+.lm{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;align-content:space-between;justify-items:center;padding:14px 0}.lm i{width:10px;height:10px}
+.xf{position:relative;height:46px;width:calc(100% - 38px);grid-column:1/-1;touch-action:none;cursor:ew-resize;border-radius:14px;
+background:linear-gradient(#e0e7e4,#e0e7e4) 50%/2px 30px no-repeat,linear-gradient(#0a0c0c,#0a0c0c) 50%/100% 5px no-repeat,linear-gradient(90deg,#3b4443 1px,#0000 1px) calc(50% + 7px) 50%/16px 20px repeat-x}
+.xf::before,.xf::after{content:"1";position:absolute;left:-17px;top:12px;font:600 16px/22px var(--cond);color:var(--mint)}.xf::after{content:"2";left:auto;right:-17px;color:#f0f4f2}
+.xf .th{top:4px;transform:translateX(-50%)}
+.fx{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding:12px 18px}.fx .kn{width:62px;height:62px;margin-block:-6px}
+.stp{display:flex;align-items:center;gap:4px}.stp b{min-width:64px;text-align:center}
+.app select{appearance:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%2395a19e' stroke-width='2'/%3E%3C/svg%3E") calc(100% - 14px) 50% no-repeat,var(--up);box-shadow:var(--drop);padding-right:36px;border-radius:22px;font-size:14.5px}
+.app option{background:#1b2020}
+.tbl{padding:4px 0;overflow:auto;max-height:300px}.tbl.full{max-height:none}
+.app table{font-size:14.5px;border-collapse:separate;border-spacing:0}.app th,.app td{border-color:#262c2c;padding:0 14px 0 0;height:56px;vertical-align:middle}.app th{color:var(--mu);height:40px;font-size:14px;position:sticky;top:-4px;background:#1f2424;z-index:1}
+.app tr>:first-child{padding-left:18px}.app tbody tr:last-child td{border:0}.app tbody tr:hover td{background:#ffffff06}.app tr.sel td{background:#0002;box-shadow:inset 0 1px #0006}
+.pv{width:132px;height:30px;display:block}
+.tag{display:inline-flex;gap:7px;align-items:center;white-space:nowrap}
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.app input[type=search]{height:46px;border:0;border-radius:23px;background:var(--scr);box-shadow:var(--in);padding:0 18px;font-size:16px;width:260px;max-width:100%}
+/* phrase map */
+.ph{overflow-x:auto;padding:14px 16px}.phg{display:grid;grid-template-columns:70px repeat(var(--n),minmax(0,1fr));gap:5px 3px;min-width:760px;align-items:center}
+.phg>span{color:var(--mu)}.phg i{height:15px;border-radius:8px;background:#1a1f1f}
+.app .phg button{min-height:62px;border-radius:12px;padding:7px 9px;text-align:left;font-size:14px;line-height:1.2;display:grid;align-content:space-between;margin-bottom:5px;overflow:hidden}
+.app .phg button b{white-space:nowrap}.app .phg button span{color:var(--mu);font-size:13px}
+.app .phg button[aria-pressed=true]{background:linear-gradient(#7be7ab,#56c98c);color:#0c1a13}.app .phg button[aria-pressed=true] span{color:#123322}
+.tri{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:14px}
+.tri p{color:var(--mu);margin:5px 0 12px}
+/* replay */
+.rg{display:grid;grid-template-columns:minmax(0,1fr) 316px;gap:14px}.col{display:grid;gap:14px;align-content:start}
+.lanes{position:relative;cursor:pointer;touch-action:pan-y}
+.lane{position:relative;height:86px}.lane+.lane{border-top:1px solid #1c2121}
+.lane svg{position:absolute;inset:0;width:100%;height:100%}.lane path{vector-effect:non-scaling-stroke;fill:none;stroke-linecap:round}
+.lane>span{position:absolute;left:12px;top:7px;padding:0 6px;border-radius:6px;background:#0d0f0fdd;font-weight:500;z-index:1}
+.flag{position:absolute;top:0;bottom:0;background:#ff90792e;border-inline:1.5px solid var(--warm)}.flagt{position:absolute;top:8px;left:64.6%;font-weight:500;white-space:nowrap;color:var(--warm)}
+.blk{position:absolute;top:32px;bottom:14px;border-radius:9px;padding:7px 9px;font-weight:600;color:#0c1a13;overflow:hidden;white-space:nowrap}.blk.t{opacity:.35;border-radius:0 9px 9px 0}
+.hd{position:absolute;top:0;bottom:0;width:2px;background:#fff;pointer-events:none;z-index:2}
+.rul{position:relative;height:24px;color:var(--mu);margin-top:8px}.rul i{position:absolute;font-style:normal}
+.app input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--mint)}
+.mv{list-style:none;margin:0;padding:6px;max-height:380px;overflow:auto;position:relative}.mv li{margin:0;max-width:none}
+.app .mv button{width:100%;background:none;box-shadow:none;text-align:left;display:grid;grid-template-columns:34px 20px 1fr;align-items:center;font-weight:400;padding:0 12px}
+.app .mv .on button{background:var(--up);box-shadow:var(--drop);font-weight:600}
+.mini{display:grid;grid-template-columns:1fr 1fr;gap:10px}.mini>div{display:grid;grid-template-columns:1fr 46px;gap:2px 8px;justify-items:center;align-items:center}.mini .fd{grid-column:2;grid-row:2/5;cursor:default}.mini .kn{cursor:default;width:70px;height:70px}.mini b{grid-column:1/-1}
+/* sets, coach */
+.ch{display:flex;overflow-x:auto;align-items:center;padding:4px 2px 12px}
+.tk{flex:none;width:204px;background:var(--scr);box-shadow:var(--in);border-radius:18px;padding:15px}.tk b{display:block;font-size:17px}.tk .pv{width:100%;margin:10px 0}
+.jn{flex:none;width:124px;text-align:center;color:var(--mu);padding:0 8px}.jn::before{content:"";display:block;height:5px;background:#0a0c0c;box-shadow:0 1px #ffffff12;margin:0 -8px 9px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;align-items:center;border-top:1px solid #2b3231;padding:13px 0}.row p{color:var(--mu);margin-top:3px}.row:first-of-type{border-top:0}
+.vd{font:600 34px/1.05 var(--cond)}
+.cg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:14px}
+@container (max-width:1120px){.rig{grid-template-columns:repeat(2,minmax(0,1fr))}.rig>.mx{grid-column:1/-1;order:3;grid-template-columns:1fr 62px 1fr}.mx .kc{display:flex;flex-wrap:wrap;justify-content:center}.mx .lm{padding:0;gap:4px 16px}.mx .fd{min-height:130px}.rg{grid-template-columns:minmax(0,1fr)}.tbar{grid-template-columns:1fr auto}.nav{grid-row:2;grid-column:1/-1}.nav button{flex:1 0 auto!important}}
+@container (max-width:900px){.bd{grid-template-columns:minmax(0,1fr) 46px}.bd .pads{grid-column:1/-1;grid-row:2;grid-template-columns:repeat(4,minmax(0,1fr))}.pn{padding:14px}.ts{flex-wrap:wrap}.ts .seg{margin-left:0;flex:1 1 100%;order:9}.app .seg button{padding:0 9px}.bd .jog{padding:4px 14px}}
+@container (max-width:600px){.rig{grid-template-columns:minmax(0,1fr)}.wv canvas{height:88px}.lane .wf path{stroke-width:1}.blk{writing-mode:vertical-rl;padding:3px 0;font-size:13px;line-height:20px;top:34px;bottom:6px}.tbar{grid-template-columns:minmax(0,1fr)}.st{justify-content:flex-start;flex-wrap:wrap}.nav{grid-row:auto}.app .nav button{padding:0 12px}}
+@media(max-width:600px){.app{padding:10px;border-radius:26px}.hero{padding-inline:10px}.intro,.hero small{padding-inline:8px}
+.stack{font-size:14.5px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--soft);font-weight:400}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])'))c.dataset.l=c.closest('table').rows[0].cells[c.cellIndex]?.textContent||''}).observe(document,{childList:true,subtree:true})</script>
+</head><body>
+<svg class="defs" aria-hidden="true"><defs>
+<linearGradient id="gk" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#303737"/><stop offset="1" stop-color="#171b1b"/></linearGradient>
+<linearGradient id="gj" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#343b3b"/><stop offset=".5" stop-color="#232828"/><stop offset="1" stop-color="#181c1c"/></linearGradient>
+<linearGradient id="gd" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#080a0a"/><stop offset="1" stop-color="#353d3d"/></linearGradient>
+<linearGradient id="gm" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#3f9f6c"/><stop offset="1" stop-color="#92f0bb"/></linearGradient>
+<linearGradient id="gw" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#a9b3b0"/><stop offset="1" stop-color="#ffffff"/></linearGradient>
+<radialGradient id="gs"><stop offset=".78" stop-color="#000" stop-opacity=".75"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient></defs></svg>
+
+<header class="band hero"><div class="in">
+<div class="intro"><h1>Segue: practise your DJ mixes, then see how to improve them</h1>
+<p>Save every mix as a log of what your hands did, with no audio inside. Replay, joining mixes and AI coaching all read that log. Build it as a free, open-source desktop app in native Rust, with the Pioneer DDJ-FLX4 as the first supported controller.</p></div>
+
+<div class="app" id="app">
+<div class="tbar"><strong id="title">Perform</strong><div class="nav" role="tablist" aria-label="App screens" id="tabs"></div><div class="st"><span class="tag mu"><i class="led on"></i>DDJ-FLX4</span><button id="rec" aria-pressed="true"><i class="led"></i><span id="rect" class="num"></span></button></div></div>
+
+<section class="view" id="v-perform">
+<div class="scr wv"><canvas id="w1" aria-label="Deck 1 waveform with phrases, drag to move"></canvas><canvas id="w2" aria-label="Deck 2 waveform with phrases, drag to move"></canvas></div>
+<div class="pn tip"><p id="tip" role="status"></p><button class="sm" id="setup">Go there</button></div>
+<div class="rig"><div class="pn dk" id="k1"></div><div class="pn mx" id="mx"></div><div class="pn dk" id="k2"></div></div>
+<div class="pn fx" id="fx" aria-label="Beat effects"></div>
+<div class="scr tbl"><table style="min-width:820px"><thead id="bh"></thead><tbody id="br"></tbody></table></div>
+<p class="mu num" id="log" style="padding:0 8px"></p>
+</section>
+
+<section class="view" id="v-replay" hidden>
+<div class="rg"><div class="col"><div class="scr lanes" id="lanes"></div>
+<div style="padding:0 4px"><div class="rul" id="ruler"></div><input type="range" id="seek" min="0" max="32" step="0.05" value="18.8" aria-label="Position in bars"></div>
+<div class="bar"><button class="rb big play" id="play" aria-pressed="false" aria-label="Play or pause"></button><button class="sm" id="speed">Speed 1x</button><button class="sm" id="ghost" aria-pressed="false"><i class="led" style="margin-right:9px"></i>Suggested take</button><button class="sm" id="punch">Take over from here</button><span class="mu num" id="clock"></span></div>
+<div class="pn"><p id="msg" role="status" style="font-size:17px"></p></div></div>
+<div class="col"><div class="pn mini" id="mixR"></div><div class="scr"><ol class="mv" id="moves" aria-label="Moves in this take"></ol></div></div></div>
+</section>
+
+<section class="view" id="v-library" hidden>
+<div class="bar"><input id="q" type="search" autocomplete="off" placeholder="Search tracks" aria-label="Search tracks"><span id="filters" class="seg"></span></div>
+<div class="scr tbl"><table style="min-width:820px"><thead id="lh"></thead><tbody id="lib"></tbody></table></div>
+<div class="bar" style="justify-content:space-between;padding:4px 6px 0"><h4 id="pht"></h4><span class="mu">Click a phrase to check or correct it</span></div>
+<div class="scr ph"><div class="phg" id="phg"></div></div>
+<div class="tri" id="phd"></div>
+</section>
+
+<section class="view" id="v-sets" hidden>
+<div class="bar" style="padding:0 6px"><h4 style="margin-right:auto">Friday warm-up <span class="mu" id="setlen" style="font-weight:400"></span></h4><button class="sm" id="undo">Remove last</button></div>
+<div class="pn"><div class="ch" id="chain"></div></div>
+<div class="pn"><h4 id="nexth" style="margin-bottom:8px"></h4><div id="next"></div></div>
+</section>
+
+<section class="view" id="v-coach" hidden>
+<div class="bar"><select id="pair" aria-label="Pair to review"></select></div><div class="view" id="coach"></div>
+</section>
+</div>
+<small>A web preview of the design with invented tracks and no sound. The real app is a native window. Press play, turn the knobs, try the suggestion above the decks, or correct a phrase in the library.</small>
+</div></header>
+
+<nav class="links scroll" aria-label="Sections"><a href="#stack">Stack</a><a href="#flx4">DDJ-FLX4</a><a href="#saving">Saving mixes</a><a href="#effects">Effects</a><a href="#phrases">Phrases</a><a href="#replay">Replay</a><a href="#joining">Joining</a><a href="#coaching">Coach</a><a href="#screens">Screens</a><a href="#order">Build order</a><a href="#open">Open source</a><a href="#decide">Next step</a></nav>
+
+<section class="band" id="stack"><div class="in">
+<h2>Native Rust, built on an engine that already exists</h2>
+<p>A real desktop app you install and open, with no browser or web page inside. Several open-source DJ apps in Rust already exist. One of them, openDJ, keeps its audio engine separate from its interface, so you may not need to write decks, mixing and FLX4 support yourself.</p>
+<h3>Three ways to start</h3>
+<table class="stack"><thead><tr><th>Route</th><th>What you gain</th><th>What it costs</th></tr></thead><tbody>
+<tr><td>A separate app on openDJ's engine (chosen)</td><td>Working decks and controller support early. Your time goes into replay, joining and coaching, a combination no other app we found offers.</td><td>You depend on a young project. It is still in beta and changes weekly, so pin one version and update on purpose.</td></tr>
+<tr><td>Add these features to openDJ itself</td><td>Existing users and contributors from the first day.</td><td>Its maintainers decide what gets in. New features need an accepted proposal first.</td></tr>
+<tr><td>Write the engine from scratch</td><td>Full control, and the most learning.</td><td>Decks, beat grids, key lock, looping and headphones all come before anything new.</td></tr></tbody></table>
+<p style="margin-top:16px"><b>Why openDJ looks right.</b> Its engine handles audio output, decoding, tempo stretch and beat tracking with well-known Rust libraries. Its guide lists the DDJ-FLX4 as supported with every control mapped, and its release notes say recordings carry fader and knob moves as automation. The engine code has not been reviewed yet, so stage one checks whether those moves are exact enough for true replay.</p>
+<div class="scroll"><figure><svg viewBox="0 0 1000 400" role="img" aria-label="Controller moves go straight to the audio engine. The engine sends sound out, streams moves to a log on disk, and reports state to the interface. Analysis runs in a separate process." font-family="Barlow,Arial,sans-serif" font-size="14" fill="currentColor">
+<defs><marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="currentColor"/></marker></defs>
+<g fill="none" stroke="currentColor" stroke-width="1.5"><rect x="205" y="20" width="520" height="260" rx="6" stroke-dasharray="5 5"/><rect x="230" y="150" width="210" height="100"/><rect x="230" y="55" width="470" height="50"/><rect x="530" y="165" width="170" height="70"/><rect x="20" y="165" width="130" height="70"/><rect x="800" y="55" width="180" height="70"/><rect x="230" y="320" width="470" height="60"/><rect x="800" y="165" width="180" height="215" stroke-dasharray="5 5"/></g>
+<rect x="230" y="150" width="210" height="100" fill="var(--hero)"/>
+<g text-anchor="middle"><text x="85" y="196" font-weight="700">DDJ-FLX4</text><text x="85" y="216">USB MIDI</text><text x="465" y="77" font-weight="700">Interface</text><text x="465" y="96">Slint, a native window</text>
+<g fill="#160a05"><text x="335" y="190" font-weight="700">Audio engine</text><text x="335" y="210">Rust, real-time thread</text><text x="335" y="230">decks, mixer, stretch</text></g>
+<text x="615" y="196" font-weight="700">Writer thread</text><text x="615" y="216">saves the log</text><text x="890" y="86" font-weight="700">Speakers, outputs 1-2</text><text x="890" y="106">headphones, 3-4</text>
+<text x="465" y="346" font-weight="700">Your disk</text><text x="465" y="366">SQLite, mix logs, cache, your own music files</text>
+<text x="890" y="205" font-weight="700">Analysis worker</text><text x="890" y="225">separate process</text><text x="890" y="265">beats and key</text><text x="890" y="287">stems</text><text x="890" y="309">coach metrics</text><text x="890" y="331">local language model</text></g>
+<g stroke="currentColor" stroke-width="1.8" fill="none" marker-end="url(#ar)"><path d="M150 200H228"/><path d="M440 200H528"/><path d="M290 150V107"/><path d="M380 105V148"/><path d="M615 235V318"/><path d="M440 160H480V130H760V90H798"/><path d="M700 350H798"/><path d="M335 320V252"/></g>
+<g font-size="13"><text x="157" y="190">moves</text><text x="455" y="192">events</text><text x="247" y="133">state</text><text x="388" y="133">commands</text><text x="625" y="305">appends</text><text x="735" y="83">sound</text><text x="722" y="341">jobs</text><text x="345" y="305">decoded audio</text><text x="712" y="38" text-anchor="end">app process</text></g>
+</svg><figcaption>Your moves reach the engine without passing through the interface. A crash in the AI worker can't stop the music.</figcaption></figure></div>
+<div class="scroll"><table class="stack"><thead><tr><th>Part</th><th>Use</th><th>Why</th></tr></thead><tbody>
+<tr><td>Interface</td><td>Slint</td><td>Native windows with a design language suited to custom knobs and decks, and a stable 1.x API. openDJ uses it too. egui is a good second choice but warns of breaking changes, and Iced calls itself experimental.</td></tr>
+<tr><td>Audio engine</td><td>openDJ's engine, pinned to one version</td><td>Has no dependency on openDJ's interface.</td></tr>
+<tr><td>Audio output</td><td>cpal (inside the engine)</td><td>Talks to macOS CoreAudio directly. Needs macOS 14.2 or later.</td></tr>
+<tr><td>Controller</td><td>midir</td><td>Reads MIDI on macOS, Windows and Linux. It can't announce unplugging, so the app checks the port list every second or two.</td></tr>
+<tr><td>Music files</td><td>Symphonia</td><td>Decodes in Rust, including gapless MP3. Using one decoder everywhere keeps cue points in place.</td></tr>
+<tr><td>Tempo without pitch change</td><td>Signalsmith Stretch</td><td>MIT licence. Its author says it sounds best between 0.75x and 1.5x, far wider than normal DJ tempo changes.</td></tr>
+<tr><td>Data</td><td>SQLite through rusqlite, plus one log file per mix</td><td>SQLite answers questions like "every transition into this track". Log files are easy to back up, inspect and delete.</td></tr>
+<tr><td>Beats, key and stems</td><td>Beat This!, libKeyFinder and Demucs</td><td>All run offline. The engine already includes Beat This!. Stems are slow, so run them once per track and keep the result.</td></tr>
+<tr><td>Written coaching</td><td>llama.cpp with an open-weight model, in the separate worker</td><td>Runs on your Mac and can be forced to answer in a fixed format.</td></tr>
+</tbody></table></div>
+<div class="two"><div><h3>Is Rust the right choice?</h3><ul>
+<li><b>C++ still has the bigger toolbox.</b> Most commercial DJ software uses it, and JUCE puts audio, MIDI and interface in one package.</li>
+<li><b>Rust now has enough.</b> The working apps above prove it, and MIDI is well covered.</li>
+<li><b>Safer to change.</b> The compiler rejects many memory and threading mistakes before the app runs. That also helps when strangers send you code.</li>
+<li><b>Not magic.</b> Some libraries, including the tempo stretcher, are C++ underneath.</li></ul></div>
+<div><h3>Will a mistake hurt your Mac?</h3><p>Very unlikely in either language. macOS isolates apps, so a bug normally closes the app. The real risks here are a burst of loud noise and lost files, so the plan covers both:</p><ul>
+<li>A limiter sits last in the sound path, and the engine goes silent if anything fails.</li>
+<li>Music files are only ever opened for reading.</li>
+<li>Mixes are saved as you play. Edits make new copies.</li></ul></div></div>
+<h3>How local stays local</h3><ul>
+<li>No accounts, telemetry or sync. The app makes no network calls, and an automated test fails the build if it tries. openDJ's streaming, remote and broadcast packages are left out.</li>
+<li>Model files are added by hand or come with the installer.</li>
+<li>Mix logs contain no music. A rendered audio file exists only when you export one.</li>
+<li>Streaming tracks are out of scope. Those services restrict recording, and the app needs the decoded file.</li></ul>
+</div></section>
+
+<section class="band alt" id="flx4"><div class="in">
+<h2>The DDJ-FLX4 is a good first controller</h2>
+<div class="two"><div><h3 style="margin-top:0">What works in your favour</h3><ul>
+<li>It needs no driver on macOS. Audio and MIDI both follow the USB standard.</li>
+<li>Speakers use outputs 1 and 2, headphones use 3 and 4. Headphone cueing works through the controller itself.</li>
+<li>Its controls match the Perform screen: two decks, three-band EQ, Beat FX, one colour effect knob per channel, eight pads per deck.</li>
+<li>Mixxx and openDJ both publish FLX4 mappings to check against.</li></ul></div>
+<div><h3 style="margin-top:0">What the log can't see</h3><ul>
+<li><b>Master volume.</b> It is adjusted inside the controller, so replays ignore it. That's fine, because it isn't part of the mix.</li>
+<li><b>The microphone.</b> Its sound never reaches the computer.</li>
+<li><b>Knob positions at startup.</b> Until you touch a knob, the app may not know where it sits. Ask the controller for its state if possible, or show "move to sync".</li></ul></div></div>
+</div></section>
+
+<section class="band" id="saving"><div class="in">
+<h2>A mix is a list of moves with exact times</h2>
+<p>The engine counts audio frames. Each fader, knob, button and jog move is stored with the frame it took effect on. To hear the mix again, the app feeds those moves back through the same engine with your own files.</p>
+<div class="two"><div>
+<h3>On disk</h3>
+<div class="code"><button>Copy</button><pre><code>~/Music/Segue/
+  library.db              tracks, takes, sets, metrics
+  mixes/
+    2026-12-30_a1b2c3/
+      manifest.json       versions, track fingerprints
+      moves.jsonl.zst     the performance
+      keyframes.bin       full state every 5 seconds
+  cache/                  safe to delete at any time
+    peaks/  stems/  renders/</code></pre></div>
+<h3>One move</h3>
+<div class="code"><button>Copy</button><pre><code>{"n":412,"f":1620000,"deck":2,"c":"eq_low","v":0.50,"src":"midi"}
+{"n":413,"f":1622880,"deck":2,"c":"rate","v":1.0021,"src":"jog"}
+{"n":431,"f":2340000,"deck":1,"c":"fx_type","v":"echo@1","src":"midi"}
+{"n":432,"f":2340000,"deck":1,"c":"fx_beats","v":0.75,"src":"midi"}
+{"n":433,"f":2340000,"deck":1,"c":"fx_on","v":1,"src":"midi"}
+
+n    order, breaks ties on the same frame
+f    engine frame at 48 kHz (1620000 = 33.75 s)
+c    named control, so replay needs no controller
+v    resulting value, never a raw MIDI number
+src  midi, jog, ui or engine (such as sync)</code></pre></div>
+</div><div>
+<h3>Rules that keep replays honest</h3><ul>
+<li><b>Record results, not hardware.</b> Store "low EQ at 0.50", after the controller mapping. Old mixes then survive a new controller. Raw MIDI is an optional second file for debugging.</li>
+<li><b>Record jog moves as playback speed.</b> Raw jog ticks depend on the hardware. The speed they caused does not.</li>
+<li><b>Never write to disk on the audio thread.</b> It drops moves into a lock-free queue and a second thread saves them. A crash loses at most the last moment.</li>
+<li><b>Use one MP3 decoder everywhere.</b> Decoders can disagree on where an MP3 starts. DJs moving between apps report cue points about 26 ms out, enough to hear. Store the decoder version with each beat grid.</li>
+<li><b>Fingerprint the audio, not the file.</b> Editing a title tag must not break a saved mix. Re-encoding the track should, and the app says so.</li>
+<li><b>Version the engine.</b> If the EQ or stretch code changes, old mixes replay with their old version or carry a visible warning.</li>
+<li><b>Keep originals untouched.</b> Every edit creates a new take that points to its parent.</li></ul></div></div>
+<h3>Database schema</h3>
+<div class="code"><button>Copy</button><pre><code>CREATE TABLE tracks (
+  id INTEGER PRIMARY KEY, audio_hash TEXT UNIQUE NOT NULL,
+  title TEXT, artist TEXT, frames INTEGER NOT NULL, sample_rate INTEGER NOT NULL
+);
+CREATE TABLE track_files (              -- where the audio lives, never the audio
+  id INTEGER PRIMARY KEY, track_id INTEGER NOT NULL REFERENCES tracks,
+  path TEXT UNIQUE NOT NULL, size INTEGER, modified_at INTEGER,
+  missing INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE analyses (                 -- beat grid, key, loudness
+  track_id INTEGER NOT NULL REFERENCES tracks, kind TEXT NOT NULL,
+  tool_version TEXT NOT NULL, decoder_version TEXT NOT NULL,
+  user_edited INTEGER NOT NULL DEFAULT 0, data BLOB NOT NULL,
+  PRIMARY KEY (track_id, kind, tool_version)
+);
+CREATE TABLE cues (
+  id INTEGER PRIMARY KEY, track_id INTEGER NOT NULL REFERENCES tracks,
+  frame INTEGER NOT NULL, kind TEXT NOT NULL, label TEXT
+);
+CREATE TABLE takes (                    -- one recorded performance
+  id INTEGER PRIMARY KEY, title TEXT, started_at INTEGER NOT NULL,
+  folder TEXT NOT NULL, log_hash TEXT, frames INTEGER,
+  engine_version TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT 'live',  -- live, edited, suggested, estimated
+  parent_id INTEGER REFERENCES takes, forked_at_frame INTEGER, notes TEXT
+);
+CREATE TABLE transitions (              -- a reusable slice of a take
+  id INTEGER PRIMARY KEY, take_id INTEGER NOT NULL REFERENCES takes,
+  from_track INTEGER NOT NULL REFERENCES tracks,
+  to_track INTEGER NOT NULL REFERENCES tracks,
+  log_start INTEGER NOT NULL, log_end INTEGER NOT NULL,
+  from_start_beat REAL NOT NULL,        -- first touch, in outgoing track beats
+  to_clear_beat REAL NOT NULL,          -- incoming track alone, effect tails done
+  start_bpm REAL NOT NULL, end_bpm REAL NOT NULL, end_state TEXT NOT NULL,
+  effects TEXT,                         -- such as ["trans","echo"], to search by
+  rating INTEGER, favourite INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX transitions_from ON transitions(from_track);
+CREATE INDEX transitions_pair ON transitions(from_track, to_track);
+CREATE TABLE sets ( id INTEGER PRIMARY KEY, title TEXT NOT NULL, created_at INTEGER );
+CREATE TABLE set_items (                -- references, no copied mix data
+  set_id INTEGER NOT NULL REFERENCES sets ON DELETE CASCADE,
+  position INTEGER NOT NULL, transition_id INTEGER NOT NULL REFERENCES transitions,
+  join_kind TEXT NOT NULL, join_params TEXT, PRIMARY KEY (set_id, position)
+);
+CREATE TABLE metrics (                  -- measured facts the coach may cite
+  id INTEGER PRIMARY KEY, transition_id INTEGER NOT NULL REFERENCES transitions,
+  name TEXT NOT NULL, value REAL NOT NULL, unit TEXT NOT NULL,
+  from_frame INTEGER, to_frame INTEGER, tool_version TEXT NOT NULL
+);
+CREATE TABLE coach_notes (
+  id INTEGER PRIMARY KEY, transition_id INTEGER NOT NULL REFERENCES transitions,
+  model TEXT, prompt_version TEXT, body TEXT NOT NULL, helpful INTEGER
+);
+CREATE TABLE reference_mixes (          -- a video or audio file you import
+  id INTEGER PRIMARY KEY, path TEXT NOT NULL, take_id INTEGER REFERENCES takes,
+  confidence REAL
+);</code></pre></div>
+</div></section>
+
+<section class="band alt" id="effects"><div class="in">
+<h2>Effects are part of the mix, so they are saved too</h2>
+<p>The log records which effect was on, for which deck, its beat length and its depth. Replays, joined sets and the coach all use it. Names differ between brands, so the app uses the most common ones.</p>
+<table class="stack"><thead><tr><th>Effect</th><th>On Pioneer DJ mixers</th><th>In Serato DJ Pro</th><th>Good for</th></tr></thead><tbody>
+<tr><td>Echo</td><td>Echo, Low Cut Echo</td><td>Echo Out, Brake Echo</td><td>Leaving a track, or covering a quick change</td></tr>
+<tr><td>Reverb</td><td>Reverb</td><td>Epic Reverb</td><td>Washing out a breakdown before the drop</td></tr>
+<tr><td>Trans</td><td>Trans</td><td>Transform</td><td>Chopping the sound in time to build energy</td></tr>
+<tr><td>Ping pong</td><td>Ping Pong</td><td>Ping Pong Delay</td><td>An echo that moves between left and right</td></tr>
+<tr><td>Flanger</td><td>Flanger</td><td>Flanger</td><td>A sweeping, jet-like sound over long blends</td></tr>
+<tr><td>Phaser</td><td>Phaser</td><td>Phaser</td><td>A softer sweep on pads and vocals</td></tr>
+<tr><td>Roll</td><td>Roll, Slip Roll</td><td>Roll, Repeater</td><td>Repeating a short slice as a fill</td></tr>
+<tr><td>Brake</td><td>Vinyl Brake</td><td>Braker</td><td>Stopping a track like a turntable</td></tr>
+<tr><td>Colour effects, one knob per channel</td><td>Filter, Dub Echo, Noise, Space, Crush, Sweep</td><td>Filter, Dub Echo, Noise, Space</td><td>One-handed changes during a blend</td></tr>
+</tbody></table>
+<div class="two"><div><h3>On your DDJ-FLX4</h3><ul>
+<li><b>Beat FX section:</b> choose the effect, send it to channel 1, 2 or both, halve or double its beats, set the depth, switch it on.</li>
+<li><b>Shift and On:</b> releases the effect so its tail rings out.</li>
+<li><b>CFX knobs:</b> one colour effect per channel, neutral in the middle.</li>
+<li><b>Pad FX modes:</b> eight pads that apply a preset while held.</li>
+<li><b>Smart CFX and Smart Fader:</b> the DJ software decides what these do, so leave them for later.</li></ul></div>
+<div><h3>Keeping replays exact with effects</h3><ul>
+<li><b>Save the choices, not just the switch.</b> Type, deck, beats and depth each get their own timed move.</li>
+<li><b>Allow for tails.</b> Echo and reverb depend on earlier sound. When you jump into the middle of one, the app silently plays the seconds before it first.</li>
+<li><b>Repeat the randomness.</b> Noise effects store their starting seed, so every render matches.</li>
+<li><b>Version each effect.</b> If an echo is improved later, old mixes keep the old sound.</li></ul></div></div>
+<p>openDJ's guide maps the FLX4's Beat FX and CFX controls, but which effects its engine includes is not confirmed yet. Check them in the trial. Missing ones can be written in Rust as small separate packages, which also suit new contributors.</p>
+</div></section>
+
+<section class="band" id="phrases"><div class="in">
+<h2>A phrase map shows what is playing, bar by bar</h2>
+<p>When you add a track, the app splits it into phrases and labels each one in plain words, such as "drums only" or "bass and melody". You see the labels on the waveforms, in the library and in the coach's suggestions.</p>
+<ol class="steps">
+<li><b>Find the bars</b>Beat This! marks beats and the first beat of each bar.</li>
+<li><b>Split the sound</b>Demucs separates drums, bass, vocals and everything else. The app shows "everything else" as melody.</li>
+<li><b>Measure each bar</b>Compare how loud each part is with its own loudest section in the track. That decides whether it counts as playing.</li>
+<li><b>Mark the changes</b>A phrase starts where parts enter or leave. Boundaries prefer 8, 16 and 32-bar steps, but can break the pattern.</li>
+<li><b>Suggest a name</b>Rules guess Intro, Build, Drop, Break or Outro from the parts, the energy and the position.</li>
+</ol>
+<div class="two" style="margin-top:14px"><div><h3>What the labels lead to</h3>
+<table><thead><tr><th>What is playing</th><th>Suggestion</th></tr></thead><tbody>
+<tr><td>Drums only</td><td>Safest place to blend in or out</td></tr>
+<tr><td>Drums and bass</td><td>Blend, but swap the bass on a phrase change</td></tr>
+<tr><td>Bass and melody, no drums</td><td>Bring in the other track's drums underneath, with its bass cut</td></tr>
+<tr><td>Melody only</td><td>Check the keys match, or use reverb into the next drop</td></tr>
+<tr><td>Vocals</td><td>Keep the other track instrumental until the phrase ends</td></tr>
+<tr><td>Everything</td><td>Let it play, or cut in on the first beat</td></tr></tbody></table></div>
+<div><h3>One saved phrase</h3>
+<div class="code"><button>Copy</button><pre><code>CREATE TABLE phrases (
+  id INTEGER PRIMARY KEY,
+  track_id INTEGER NOT NULL REFERENCES tracks,
+  start_beat REAL NOT NULL, end_beat REAL NOT NULL,
+  name TEXT NOT NULL,           -- intro, build, drop...
+  drums REAL, bass REAL,        -- 0 to 1, how present
+  melody REAL, vocals REAL,
+  confidence REAL,
+  user_edited INTEGER NOT NULL DEFAULT 0,
+  tool_version TEXT NOT NULL
+);</code></pre></div>
+<p>A table makes phrases searchable: "tracks that open with 16 bars of drums only" becomes one query.</p></div></div>
+<div class="two"><div><h3>Measured and guessed are kept apart</h3><ul>
+<li><b>What is playing is measured.</b> It comes from the separated sound, so it is the part to rely on.</li>
+<li><b>Names are guesses.</b> One person's Build is another's Break. Uncertain phrases say so and ask you to check.</li>
+<li><b>Your corrections win.</b> Rename a phrase or drag its edge, and later analysis never overwrites it.</li></ul></div>
+<div><h3>Limits to expect</h3><ul>
+<li>Separation leaks. A deep kick can look like bass, and a vocal-like synth can look like vocals.</li>
+<li>Live drumming, tempo changes and odd bar counts will need more correcting.</li>
+<li>It is the slowest analysis, so it runs once per track in the background and saves the result.</li>
+<li>All-In-One, an open model, also names sections. Its default labels are song parts such as verse and chorus, with no "drop", so use it as a second opinion.</li></ul></div></div>
+<p><b>Compared with rekordbox.</b> It also shows phrases along the waveform and lets you edit them. This map adds which parts are playing in each phrase, and uses that to suggest where to mix.</p>
+</div></section>
+
+<section class="band alt" id="replay"><div class="in">
+<h2>Replay shows every move, and lets you step in</h2>
+<div class="two"><div><p>Load the last keyframe before the playhead, then apply the moves after it. That gives the exact mixer state at any point, so scrubbing is quick even in a two-hour set.</p>
+<ul><li><b>Watch.</b> On-screen knobs, faders and jog wheels move as yours did, beside the waveforms and a clickable list of moves. Slow it down or step one move at a time.</li>
+<li><b>Compare.</b> Lay another take or a suggested version over this one, lined up by beat.</li>
+<li><b>Take over.</b> Stop anywhere and carry on live. The new take remembers where it branched, so you can drill one eight-bar problem repeatedly.</li></ul></div>
+<div><h3 style="margin-top:0">Three details to design for</h3><ul>
+<li><b>Your real knobs won't move.</b> Most controllers have no motors. After taking over, a control waits until your hand reaches its on-screen position, which prevents a sudden jump.</li>
+<li><b>State is exact, sound after a jump is very close.</b> Tempo stretch, echo and reverb all depend on earlier sound, so the app quietly runs them in after a seek. A full render from the start must be identical every time.</li>
+<li><b>A missing track doesn't break the mix.</b> Moves still play on screen, with a prompt to locate the file.</li></ul></div></div>
+<p><b>Is this new?</b> Parts of it exist. Density records moves from networked Pioneer DJ gear using paid hardware. openDJ says its recordings carry fader and knob moves. PhairDJ, an early open-source app, lists recording and replaying a transition as a feature. We found nothing that joins replay, take-over practice, set joining and coaching. That combination is the point of Segue.</p>
+</div></section>
+
+<section class="band" id="joining"><div class="in">
+<h2>Two saved transitions join on the track they share</h2>
+<p>If you've saved A into B and B into C, both use track B. They fit when the first has finished with B before the second starts touching it. Positions are counted in B's own beats, so the check is simple arithmetic.</p>
+<div class="scroll"><figure><svg viewBox="0 0 1000 215" role="img" aria-label="Track B runs along the middle. The first transition leaves B alone at bar 26 and the second starts at bar 72, so there are 46 free bars between them." font-family="Barlow,Arial,sans-serif" font-size="14" fill="currentColor">
+<path d="M20 20H330L240 60H20z" fill="var(--a)" opacity=".85"/><path d="M130 85L250 72H760L900 125H130z" fill="var(--hero)"/><path d="M760 185L850 150H980V190H760z" fill="currentColor" opacity=".55"/>
+<g font-weight="700"><text x="32" y="45" fill="light-dark(#fff,#111)">Track A</text><text x="420" y="104" fill="#160a05">Track B, shared by both</text><text x="870" y="176" fill="light-dark(#fff,#111)">Track C</text></g>
+<g stroke="currentColor" stroke-width="1.6" stroke-dasharray="4 4"><path d="M330 15V165"/><path d="M700 60V165"/></g><path d="M334 150H696" stroke="currentColor" stroke-width="2" marker-end="url(#ar)"/>
+<text x="338" y="28">A is gone, bar 26 of B</text><text x="700" y="52" text-anchor="middle">next move, bar 72 of B</text><text x="515" y="172" text-anchor="middle" font-weight="700">46 free bars, joins cleanly</text>
+</svg><figcaption>Free space = where the second transition starts, minus where the first one lets go.</figcaption></figure></div>
+<table class="stack"><thead><tr><th>Situation</th><th>Result</th><th>What the app does</th></tr></thead><tbody>
+<tr><td>Free space, same tempo</td><td>Clean join</td><td>Plays B straight through.</td></tr>
+<tr><td>Free space, different tempo</td><td>Tempo ramp</td><td>Eases B to the new tempo, at most 0.5% per bar to start with.</td></tr>
+<tr><td>EQ or effect left on</td><td>Reset</td><td>Returns controls to neutral across the free bars.</td></tr>
+<tr><td>Echo or reverb still ringing</td><td>Wait</td><td>Counts the tail as part of the first transition, so it is never cut off.</td></tr>
+<tr><td>Overlap</td><td>Needs a jump</td><td>Offers to jump B back by whole phrases. You must listen before it is accepted.</td></tr>
+<tr><td>Overlap with no usable phrase, or a missing file</td><td>Blocked</td><td>Says why, and suggests practising a replacement.</td></tr>
+</tbody></table>
+<div class="two" style="margin-top:22px"><div class="code"><button>Copy</button><pre><code>join(x, y):
+  if x.to_track != y.from_track: return BLOCKED
+  free = y.from_start_beat - x.to_clear_beat
+  if free &lt; 0:
+    return find_phrase_jump(track, -free) or BLOCKED
+  change = abs(y.start_bpm / x.end_bpm - 1)
+  if change / MAX_PER_BAR &gt; free / 4:
+    return BLOCKED        # too few bars to ramp
+  if change &gt; 0.0005: return RAMP
+  return CLEAN if x.end_state.neutral else RESET</code></pre></div>
+<div><p><b>Finding a whole set.</b> Treat each saved transition as a point and each valid join as a link. The app searches for a path between two tracks, or the longest set with no repeats, preferring clean joins and your highest-rated takes.</p><p>A set stores only references and join settings. Export renders it to a WAV file faster than real time, using the same engine.</p></div></div>
+</div></section>
+
+<section class="band alt" id="coaching"><div class="in">
+<h2>Measure first, then let the AI explain</h2>
+<p>A language model reading a log can't hear your mix, and will invent confident feedback if asked to judge it alone. So the app measures the facts in code, and the model only puts them into words.</p>
+<ol class="steps"><li><b>Measure</b>Compute each fact below from the log, beat grids and phrase map.</li><li><b>Compare</b>Set it against your own past takes, starting with the same pair and similar tempos.</li><li><b>Search</b>Start from the phrase map, then simulate other entry points, lengths, EQ swaps and effect exits. Score each with the same measurements.</li><li><b>Explain</b>The local model describes the best three. Any claim that cites no measurement is dropped.</li><li><b>Try it</b>Each suggestion is a real take. Listen to it, overlay it, or practise against it.</li></ol>
+<div class="two"><div>
+<table><thead><tr><th>Measurement</th><th>Flag when</th></tr></thead><tbody>
+<tr><td>Beat offset between decks</td><td>over 10 ms, serious over 25 ms</td></tr><tr><td>Both basslines together</td><td>over half a second</td></tr><tr><td>Both vocals together</td><td>over 2 seconds</td></tr><tr><td>Distance from phrase change</td><td>1 bar or more</td></tr><tr><td>Key distance</td><td>over 1 step on the Camelot wheel</td></tr><tr><td>Tempo change per track</td><td>over 6%</td></tr><tr><td>Loudness change</td><td>over 2 LU</td></tr><tr><td>Echo or reverb tail with its bass still in</td><td>over 1 bar</td></tr><tr><td>Effect or EQ left on after the transition</td><td>over 4 bars</td></tr><tr><td>Clipping</td><td>any</td></tr></tbody></table>
+<p style="margin-top:12px;color:var(--soft);font-size:15px">These limits are starting points. Tune them on rated mixes, and make them adjustable: a clash can be deliberate.</p></div>
+<div><h3 style="margin-top:0">"Can these two tracks be mixed?"</h3>
+<p>No pair is truly impossible, since a hard cut always works. The app answers a narrower question: can they <em>blend</em>, using these files?</p>
+<ul><li><b>Blends.</b> At least one simulated version stays inside the limits.</li><li><b>Blends with changes.</b> It works after a named fix, such as a loop, key shift or stem cut.</li><li><b>No blend with this file.</b> Nothing passed. The app names the cause and what would solve it: an extended mix, an instrumental, or a better copy.</li></ul>
+<p>It also warns about a drifting beat grid, clipping, or missing high frequencies that suggest a low-quality source. Those are warnings, not refusals.</p></div></div>
+<h3>Learning from videos</h3>
+<p>Import a video or recording you already have. The app extracts the sound and matches it against tracks in your library. Published research shows this kind of alignment can recover cue points and transition lengths across more than 1,500 real mixes. The result opens in Replay as an <b>estimated</b> take with a confidence level.</p>
+<p>Limits: it only recognises tracks you own, and fader and EQ positions are educated guesses. It won't download from YouTube, for copyright and terms-of-service reasons. Reading hand movements from the picture is a research project, so leave it out.</p>
+</div></section>
+
+<section class="band" id="screens"><div class="in">
+<h2>Familiar decks, with far less on screen</h2>
+<div class="two"><div><h3>Kept from DJ software</h3><ul><li>Stacked waveforms across the top, with a fixed centre playhead and beat marks.</li><li>Deck 1 on the left, mixer in the middle, deck 2 on the right, matching a two-channel controller.</li><li>Jog wheel, tempo fader, eight pads with modes, Cue, Play and Sync where your hands expect them.</li><li>Beat FX strip and one colour effect knob per channel, as on your FLX4.</li><li>Track browser along the bottom, with load buttons for each deck.</li></ul></div>
+<div><h3>The look</h3><ul><li>Soft charcoal panels with large corners. Raised things can be pressed or turned, and sunken things only display.</li><li>Dimpled jog wheels with the bar count in the centre.</li><li>Knobs with their name on the cap and a ring of dots around them. The pointer is white at centre and green once moved.</li><li>LED dots for level meters and anything switched on.</li><li>One green accent, one narrow typeface for readings, and wide, even spacing.</li></ul></div></div>
+<h3>What each screen does</h3>
+<table class="stack"><thead><tr><th>Screen</th><th>Its job</th><th>Main actions</th><th>Empty or broken state</th></tr></thead><tbody>
+<tr><td>Perform</td><td>Play and practise. Records by default, so a good take is never lost.</td><td>Load, play, cue, loop, sync, jump to the suggested mix point</td><td>No controller: every control works by mouse and keyboard</td></tr>
+<tr><td>Replay</td><td>See what you did and when.</td><td>Scrub, step, compare, take over, trim into a transition</td><td>Missing file: moves only, with Locate</td></tr>
+<tr><td>Library</td><td>Tracks, phrase maps and saved transitions.</td><td>Add folder, fix beat grid, correct phrases, relink, find partners</td><td>First run: choose a music folder</td></tr>
+<tr><td>Sets</td><td>Join saved transitions.</td><td>Add, reorder, repair a join, auto-build, export</td><td>No next transition: practise one now</td></tr>
+<tr><td>Coach</td><td>Explain one transition, or judge a pair before you try it.</td><td>Listen to an approach, practise it, dismiss a note</td><td>No model installed: measurements still show</td></tr></tbody></table>
+<div class="two"><div><h3>Design rules</h3><ul><li>Deck 1 is always green and deck 2 always white, on every screen. Numbers repeat the meaning for anyone who can't tell the colours apart.</li><li>Coral appears only for recording and for something that needs attention.</li><li>Problems are always written in words, at the moment they happen. Colour only supports them.</li><li>Every on-screen control works by mouse, keyboard and controller. Double-click a knob to centre it.</li><li>No overall score. One number hides what to fix.</li></ul></div>
+<div><h3>Main flow</h3><ol><li>Pick two tracks and practise. Recording is already on.</li><li>Press Stop. The app finds the transition and opens it in Replay.</li><li>Read the coach's notes, placed on the timeline.</li><li>Take over eight bars before the problem and try again.</li><li>Star the best take. It becomes available in the set builder.</li></ol></div></div>
+</div></section>
+
+<section class="band alt" id="order"><div class="in">
+<h2>Prove exact replay before building anything pretty</h2>
+<p>Every feature depends on the log reproducing the mix. Test that first, with two fixed tracks and no interface. Move on only when each check passes.</p>
+<ol class="steps" id="stages"></ol>
+<h3>Risks to watch</h3>
+<table class="stack"><thead><tr><th>Risk</th><th>Response</th></tr></thead><tbody>
+<tr><td>Replay drifts from the live take</td><td>Compare state at every keyframe in automated tests. Use frame counts, never clock time.</td></tr>
+<tr><td>Wrong beat grids make every coach note wrong</td><td>Easy manual grid editing in the usable decks stage. Hide timing notes when grid confidence is low.</td></tr>
+<tr><td>Other people's controllers differ</td><td>Support the FLX4 fully first. Accept others as contributed mappings, tested by someone who owns one.</td></tr>
+<tr><td>openDJ changes direction or breaks its engine</td><td>Pin a version and call it through one small package of your own, so it can be replaced. The licence lets you keep a copy.</td></tr>
+<tr><td>Waveforms stutter in Slint</td><td>Test two scrolling waveforms in stage two, before building other screens. egui is the fallback.</td></tr>
+<tr><td>Scope</td><td>Version one has two decks, three-band EQ and the effects listed above. No four decks, plugins or streaming.</td></tr></tbody></table>
+</div></section>
+
+
+
+<section class="band" id="open"><div class="in">
+<h2>Free for everyone, and easy to join</h2>
+<div class="two"><div><h3 style="margin-top:0">Licence</h3>
+<p>Use <b>GPL-3.0-or-later</b>. Anyone can use, change and share the app for free, and anyone who distributes a changed version must share their source too. It fits with openDJ's engine, Slint's open-source option and libKeyFinder.</p>
+<p>GPL does allow others to charge for copies, but they must still pass on the source. A permissive licence such as MIT would allow closed versions, and GPL parts rule it out for the finished app.</p>
+<h3>Copyright rules for the repository</h3><ul><li>No music in the repository, issues or test files. Tests use generated tones and drum loops.</li><li>A mix log can be shared because it holds only moves, titles and fingerprints. Exports remove folder paths first.</li><li>Use your own name, icons and artwork. Follow the common DJ layout without copying rekordbox's or Serato's branding.</li><li>The dark, soft-edged look is inspired by a published design concept by Bahur78. Draw every control yourself, and credit the inspiration.</li></ul></div>
+<div><h3 style="margin-top:0">Repository layout</h3>
+<div class="code"><button>Copy</button><pre><code>app/           Slint interface
+crates/
+  mixlog/      move format, keyframes, replay
+  joiner/      transition and set rules
+  phrases/     sections, labels, mix points
+  metrics/     coach measurements
+  library/     SQLite, fingerprints, relinking
+  controllers/ FLX4 first, one file each
+  worker/      stems and language model
+docs/          plan, mix log format, how-tos
+fixtures/      generated audio for tests
+CONTRIBUTING.md  CODE_OF_CONDUCT.md  LICENSE</code></pre></div>
+<ul><li><b>Small packages.</b> Someone can improve the join rules without knowing audio code.</li><li><b>Good first contributions:</b> controller mappings, effects, translations, coach measurements, beat grid test cases.</li><li><b>Checks on every change:</b> formatting, lints, tests and exact replay, on macOS, Windows and Linux.</li><li><b>Publish the mix log format</b> as its own document, so other DJ apps can read it.</li></ul></div></div>
+</div></section>
+
+<section class="band ask" id="decide"><div class="in">
+<h2>Next: prove the engine</h2>
+<div class="two"><div><p><b>Decided:</b> Segue builds on openDJ's engine. The first job is a small test program that logs every move and plays the log back exactly. Nothing else starts until that passes.</p></div><div><p><b>Also settled:</b> native Rust desktop app, macOS first, DDJ-FLX4 first, GPL-3.0-or-later, all data local.</p><p>If the engine can't replay moves exactly, only the engine choice changes. The log format, database, join rules, coach and screens stay as they are.</p></div></div>
+</div></section>
+
+<footer class="band alt"><div class="in"><h3 style="margin-top:0">Sources</h3><p style="font-size:15px;max-width:none">
+<a href="https://github.com/openwave-studio/opendj">openDJ</a>, <a href="https://github.com/openwave-studio/opendj/blob/main/crates/engine/Cargo.toml">openDJ engine package</a>, <a href="https://github.com/openwave-studio/opendj/releases">openDJ releases</a>, <a href="https://github.com/openwave-studio/opendj/blob/main/CONTRIBUTING.md">openDJ contributing guide</a>, <a href="https://opendj.app/docs/controllers/pioneer-ddj-flx4">openDJ on the DDJ-FLX4</a>, <a href="https://cdn.rekordbox.com/files/20221108163821/DDJ-FLX4_Hardware_Diagram_en.pdf">DDJ-FLX4 controls in rekordbox</a>, <a href="https://www.pioneerdj.com/en/product/features/mixer/pro-fx-djm-750mk2/">Pioneer DJ mixer effects</a>, <a href="https://www.delamar.de/dj/dj-effekte-50757">DJM effect list</a>, <a href="https://support.serato.com/hc/en-us/articles/10271055029263-DJ-FX-Channel-FX-list">Serato effect list</a>, <a href="https://github.com/mazer666/PhairDJ">PhairDJ</a>, <a href="https://github.com/hectorolisan/rust-dj-deck">rust-dj-deck</a>, <a href="https://github.com/suitux/Backspn">Backspn</a>, <a href="https://github.com/slint-ui/slint">Slint</a>, <a href="https://github.com/slint-ui/slint/blob/master/LICENSE.md">Slint licence</a>, <a href="https://github.com/emilk/egui">egui</a>, <a href="https://github.com/iced-rs/iced">Iced</a>, <a href="https://docs.rs/crate/cpal/latest">cpal</a>, <a href="https://github.com/Boddlnagg/midir">midir</a>, <a href="https://docs.rs/crate/symphonia/latest">Symphonia</a>, <a href="https://manual.mixxx.org/2.5/en/hardware/controllers/pioneer_ddj_flx4">Mixxx on the DDJ-FLX4</a>, <a href="https://github.com/mixxxdj/mixxx/blob/main/res/controllers/Pioneer-DDJ-FLX4.midi.xml">Mixxx FLX4 mapping</a>, <a href="https://github.com/Signalsmith-Audio/signalsmith-stretch">Signalsmith Stretch</a>, <a href="https://arxiv.org/html/2407.21658v1">Beat This! paper</a>, <a href="https://github.com/mir-aidj/all-in-one">All-In-One structure analyser</a>, <a href="https://rekordbox.com/en/support/faq/rekordbox7/">rekordbox phrase FAQ</a>, <a href="https://www.github.com/mixxxdj/libkeyfinder">libKeyFinder</a>, <a href="https://pypi.org/project/demucs-onnx/">Demucs ONNX</a>, <a href="https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md">llama.cpp structured output</a>, <a href="https://dj-kb.readthedocs.io/dj_collection_converters/">the 26 ms cue shift</a>, <a href="https://arxiv.org/abs/2008.10267v1">DJ mix alignment study, ISMIR 2020</a>, <a href="https://www.digitaldjtips.com/density-record-edit-master-dj-sets/">Density review</a>, <a href="https://juce.com/get-juce/">JUCE</a>. Licence notes are a developer's reading, not legal advice.</p></div></footer>
+
+<script>
+{
+const $=i=>document.getElementById(i),mod=(a,n)=>((a%n)+n)%n,clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
+const mmss=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`,MINT='#6fe0a2',WHITE='#f0f4f2',COL={1:MINT,2:WHITE};
+const ICON={play:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>',pause:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5.5" y="4" width="4.5" height="16" rx="2"/><rect x="14" y="4" width="4.5" height="16" rx="2"/></svg>'};
+/* ---------- sample library. Each phrase: [position, name, [drums, bass, melody, vocals], confidence] ---------- */
+const P={club:[[0,'Intro',[.9,0,0,0],97],[.08,'Groove',[.9,.85,0,0],94],[.17,'Verse',[.85,.8,.55,0],88],[.32,'Drop',[1,1,.9,0],96],[.48,'Break',[0,0,.8,.7],91],[.56,'Build',[.55,0,.7,0],83],[.62,'Drop',[1,1,.9,.6],95],[.8,'Groove',[.9,.85,0,0],90],[.89,'Outro',[.9,0,0,0],98]],
+vocal:[[0,'Intro',[.9,0,0,0],96],[.09,'Verse',[.8,.7,0,.8],86],[.24,'Build',[.5,0,.6,.7],79],[.32,'Drop',[1,1,.9,0],95],[.46,'Break',[0,.7,.8,0],58],[.56,'Verse',[.8,.7,0,.8],84],[.66,'Drop',[1,1,.9,.6],94],[.84,'Outro',[.9,.8,0,0],92]],
+song:[[0,'Verse',[.7,.7,.5,.9],82],[.22,'Chorus',[.9,.9,.8,1],90],[.4,'Verse',[.7,.7,.5,.9],81],[.62,'Chorus',[.9,.9,.8,1],91],[.86,'Outro',[0,0,.7,.8],77]]};
+const T=[['Night Bus','Mara Voss',128,'8A',372,1,'club'],['Glass Floor','Kilo Fern',127.6,'9A',408,1,'club'],['Paper Moon','Tessel',128,'9A',355,1,'vocal'],['Low Tide','North Pier',126,'10A',424,1,'club'],['Second Sun','Ines Calder',128,'8A',390,1,'vocal'],['Old Rooftop','Attic Choir',94,'3B',201,1,'song'],['Harbour Lights','Dune Radio',125,'7A',362,0,'club']]
+.map((t,i)=>{const bars=t[4]*t[2]/240,o={i,n:t[0],by:t[1],bpm:t[2],key:t[3],sec:t[4],ok:t[5],bars};o.ph=P[t[6]].map(p=>({s:Math.round(p[0]*bars/8)*8,n:p[1],st:p[2],cf:p[3]}));o.ph.forEach((p,j)=>p.e=o.ph[j+1]?.s??bars);o.cues=o.ph.slice(0,7).map(p=>[p.s,p.n]);return o});
+/* what is playing: turns stem levels into plain words */
+const has=st=>st.map(v=>v>.3),what=st=>{const[d,b,m,v]=has(st),L=[d&&'drums',b&&'bass',m&&'melody',v&&'vocals'].filter(Boolean);if(L.length===4)return'Everything';if(d&&b&&m)return'Full groove';if(L.length===1)return L[0][0].toUpperCase()+L[0].slice(1)+' only';const s=L.length===2?L.join(' and '):L.slice(0,-1).join(', ')+' and '+L.at(-1);return s?s[0].toUpperCase()+s.slice(1):'Near silence'};
+const at=(t,b)=>t.ph.find(p=>b>=p.s&&b<p.e)||t.ph.at(-1);
+const KICK=[1,.72,.46,.28,.18,.3,.2,.16];
+const amp=(t,i)=>{const b=i/32;if(b<0||b>=t.bars)return 0;const[d,s,m,v]=at(t,b).st,n=Math.abs(Math.sin(i*12.9898+t.i*78.2)*43758.5453)%1,k=mod(i,8),w=.5+.5*Math.sin(i*.196+t.i);return clamp(Math.max(d*KICK[k],s*(k>1?.42:.2)*(.75+.25*n),m*(.22+.36*w*n+.1*n),v*(.2+.5*n*(1-w)))+.03)};
+const vol=(t,b,x)=>{const[d,s,m,v]=at(t,b).st;return clamp(.06+.24*d+.26*s+.28*m+.2*v)*(.62+.38*Math.abs(Math.sin(x*7.1+t.i)*Math.cos(x*2.3)))};
+const pv=t=>{let d='';for(let x=0;x<44;x++){const b=x/44*t.bars,h=1+13*vol(t,b,x);d+=`M${x*3+1.5} ${15-h}V${15+h}`}return`<svg class="pv" viewBox="0 0 132 30" preserveAspectRatio="none" aria-hidden="true"><path d="${d}" stroke="#aab5b2" stroke-width="1.6" stroke-linecap="round"/></svg>`};
+const X={t1:['Night Bus','Glass Floor',64,26,128],t2:['Glass Floor','Paper Moon',72,32,128],t3:['Paper Moon','Low Tide',96,28,126],t4:['Paper Moon','Second Sun',24,40,128],t5:['Paper Moon','Night Bus',88,32,128],t6:['Low Tide','Second Sun',80,32,126]};
+const camelot=(a,b)=>{const x=parseInt(a),y=parseInt(b);return Math.min(mod(x-y,12),mod(y-x,12))+(a.slice(-1)===b.slice(-1)?0:1)};
+const fit=(t,r)=>{if(t===r)return['On deck 1',1];const g=Math.abs(r.bpm/t.bpm-1)*100;return g>6?[`Tempo ${Math.round(g)}% apart`,0]:camelot(t.key,r.key)<=1?['Good fit',1]:['Key clash',0]};
+const lamp=(on,s)=>`<span class="tag"><i class="led ${on?'on':'w'}"></i>${s}</span>`;
+
+/* ---------- controls ---------- */
+const DOTS=[...Array(11)].map((_,i)=>{const a=(i*27-135-90)*Math.PI/180,e=i%5===0;return`<circle cx="${(37+33.5*Math.cos(a)).toFixed(1)}" cy="${(37+33.5*Math.sin(a)).toFixed(1)}" r="${e?1.9:1}" fill="${e?'#8d9996':'#4b5553'}"/>`}).join('');
+const face=(n,v,c)=>`<svg viewBox="0 0 74 74" aria-hidden="true">${DOTS}<ellipse cx="37" cy="43" rx="29" ry="28" fill="url(#gs)"/><circle cx="37" cy="37" r="26" fill="#0b0d0d"/><circle cx="37" cy="37" r="24.5" fill="url(#gk)"/><path d="M37 14.5v7.5" stroke="${Math.abs(v-.5)<.02?'#dfe6e3':c}" stroke-width="3.4" stroke-linecap="round" transform="rotate(${(v-.5)*270} 37 37)"/><text x="37" y="43">${n}</text></svg>`;
+const aria=(id,n,v)=>id?`data-c="${id}" role="slider" tabindex="0" aria-label="${n}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(v*100)}"`:'';
+const knob=(id,n,v,c=MINT)=>`<div class="kn" ${aria(id,(id?who(id[0])+' ':'')+n,v)}>${face(n,v,c)}</div>`;
+const pos=v=>`calc(19px + ${v} * (100% - 38px))`;
+const fader=(id,n,v,z='')=>`<div class="fd ${z}" ${aria(id,(id?who(id[0])+' ':'')+n,v)}><i class="th" style="bottom:${pos(v)}"></i></div>`;
+const who=i=>i==='f'?'Beat FX':'Deck '+i;
+
+/* ---------- decks ---------- */
+const mk=(i,pos,vol,low)=>({t:T[i],pos,on:false,cue:pos,mode:'cue',loop:null,sync:false,lock:true,ph:false,pf:null,c:{vol,low,trim:.5,hi:.5,mid:.5,flt:.5,tempo:.5}});
+const D={1:mk(0,132,.86,.5),2:mk(1,0,.7,0)};D.f={c:{depth:.5}};D[2].ph=true;
+let xf=.5,recOn=true,recT=74.2,moves=38,lastLog='deck 2 low 0.00',note='';
+const bpm=d=>D[d].t.bpm*(1+(D[d].c.tempo-.5)*.12);
+const status=s=>{if(s)note=s;$('log').textContent=note||(recOn?`Saved move ${moves} at frame ${Math.round(recT*48000).toLocaleString('en-US')}: ${lastLog}`:`Take saved with ${moves} moves`);$('rect').textContent=recOn?mmss(recT):'Record'};
+const log=s=>{note='';if(recOn){moves++;lastLog=s}status()};
+const N={vol:'fader',low:'low',mid:'mid',hi:'high',flt:'colour',tempo:'tempo',trim:'trim',depth:'depth'};
+const valC=el=>el.dataset.c==='x'?xf:D[el.dataset.c[0]].c[el.dataset.c.slice(2)];
+const paintC=el=>{const v=valC(el),t=el.querySelector('.th');el.setAttribute('aria-valuenow',Math.round(v*100));if(el.dataset.c==='x')t.style.left=pos(v);else if(t)t.style.bottom=pos(v);else{const p=el.querySelector('path');p.setAttribute('transform',`rotate(${(v-.5)*270} 37 37)`);p.setAttribute('stroke',Math.abs(v-.5)<.02?'#dfe6e3':MINT)}};
+const setC=(el,v)=>{v=clamp(v);const id=el.dataset.c,k=id.slice(2);if(id==='x')xf=v;else{D[id[0]].c[k]=v;if(k==='tempo'){D[id[0]].sync=false;$('sy'+id[0]).setAttribute('aria-pressed',false)}}log(id==='x'?`crossfader ${v.toFixed(2)}`:`${who(id[0]).toLowerCase()} ${N[k]} ${v.toFixed(2)}`);paintC(el);frame()};
+
+const TY=['Echo','Reverb','Trans','Ping pong','Flanger','Phaser','Roll','Brake'],CO=['Filter','Dub echo','Noise','Space','Crush','Sweep'],BT=[['1/8',.125],['1/4',.25],['1/2',.5],['3/4',.75],['1',1],['2',2],['4',4],['8',8],['16',16]],PF=['Echo out','Reverb up','Trans 1/2','Trans 1/4','Roll 1/2','Roll 1/4','Flanger','Brake'];
+const FX={type:'Echo',ch:'1',b:3,on:false,col:'Filter'},chn=()=>FX.ch==='b'?'both decks':'deck '+FX.ch;
+const fxui=()=>{$('fx').innerHTML=`<button class="rb big" id="fxon" aria-pressed="${FX.on}" aria-label="Beat effect on or off" style="width:58px;height:58px">${FX.on?'On':'Off'}</button><div class="seg" role="group" aria-label="Effect">${TY.map(t=>`<button data-ty="${t}" aria-pressed="${t===FX.type}">${t}</button>`).join('')}</div><div class="seg" role="group" aria-label="Send to">${[['1','1'],['2','2'],['b','1+2']].map(c=>`<button data-ch="${c[0]}" aria-pressed="${c[0]===FX.ch}" aria-label="Send to ${c[0]==='b'?'both decks':'deck '+c[0]}">${c[1]}</button>`).join('')}</div><div class="stp"><button class="rb" data-bt="-1" aria-label="Fewer beats">&minus;</button><b class="num">${BT[FX.b][0]} beat${BT[FX.b][1]>1?'s':''}</b><button class="rb" data-bt="1" aria-label="More beats">+</button></div>${knob('f.depth','Depth',D.f.c.depth)}<select id="cfx" aria-label="Colour effect" style="margin-left:auto">${CO.map(c=>`<option ${c===FX.col?'selected':''}>${c}</option>`).join('')}</select>`};
+$('fx').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const x=b.dataset,sl=$('fx').querySelector('.seg').scrollLeft;if(x.ty){FX.type=x.ty;log(`effect ${x.ty}, ${chn()}`)}else if(x.ch){FX.ch=x.ch;log(`effect to ${chn()}`)}else if(x.bt){FX.b=clamp(FX.b+ +x.bt,0,BT.length-1);log(`${FX.type} ${BT[FX.b][0]} beat`)}else{FX.on=!FX.on;log(`${FX.type} ${FX.on?'on':'off'}, ${chn()}, ${BT[FX.b][0]} beat, depth ${D.f.c.depth.toFixed(2)}`)}fxui();$('fx').querySelector('.seg').scrollLeft=sl});
+$('fx').addEventListener('change',e=>{FX.col=e.target.value;mixer();log(`colour effect ${FX.col}`);frame()});
+
+const mixer=()=>{const k=d=>`<div class="kc">${[['trim','Trim'],['hi','High'],['mid','Mid'],['low','Low'],['flt',{Filter:'Filter','Dub echo':'Dub',Noise:'Noise',Space:'Space',Crush:'Crush',Sweep:'Sweep'}[FX.col]]].map(q=>knob(d+'.'+q[0],q[1],D[d].c[q[0]])).join('')}</div>`,ph=d=>`<button class="rb" data-ph="${d}" aria-pressed="${D[d].ph}" aria-label="Headphones, deck ${d}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block;margin:auto"><path d="M4 15v-2a8 8 0 0 1 16 0v2"/><path d="M5 15v4M19 15v4" stroke-width="4"/></svg></button>`;
+$('mx').innerHTML=k(1)+`<div class="lm" id="lm" aria-hidden="true">${'<i class="led"></i>'.repeat(24)}</div>`+k(2)+fader('1.vol','fader',D[1].c.vol)+`<div style="display:grid;gap:10px;align-content:center">${ph(1)}${ph(2)}</div>`+fader('2.vol','fader',D[2].c.vol)+`<div class="xf" ${aria('x','Crossfader',xf).replace('undefined ','')}><i class="th" style="left:${pos(xf)}"></i></div>`;leds=[...$('lm').children]};
+let leds=[];
+const pads=d=>{const s=D[d],b=(i,n,on,x='',r='')=>`<button data-pad="${d}.${i}" ${x} aria-pressed="${!!on}"><span>${n}</span><span class="pf num"><i class="led ${on?'on':''}"></i>${r}</span></button>`;
+if(s.mode==='fx')return PF.map((n,i)=>b(i,n,s.pf===i)).join('');
+if(s.mode==='cue')return[...Array(8)].map((_,i)=>{const q=s.t.cues[i];return b(i,q?q[1]:'<span class="mu">Set cue</span>',q,`aria-label="Hot cue ${i+1}, ${q?q[1]+' at bar '+q[0]:'empty'}"`,q?q[0]:'')}).join('');
+return(s.mode==='loop'?[1,2,4,8,16,32,64,128]:[-32,-16,-8,-4,4,8,16,32]).map((v,i)=>b(i,`${s.mode==='jump'&&v>0?'+':''}${v} beat${Math.abs(v)>1?'s':''}`,s.mode==='loop'&&s.loop?.len===v/4,`data-b="${v}"`)).join('')};
+const DIM=20,deck=d=>{const s=D[d];$('k'+d).innerHTML=`<div class="dh"><span class="nr d${d}">${d}</span><div><b>${s.t.n}</b><span class="mu">${s.t.by}, ${s.t.key}</span></div><p class="bp num"><b id="bp${d}" style="font:inherit"></b><span id="tl${d}"></span></p></div>
+<div class="scr map"><canvas id="ov${d}" aria-label="Deck ${d} phrase map: drums, bass, melody and vocals. Click to jump."></canvas><p><span id="nw${d}"></span><span class="mu num" id="nx${d}"></span></p></div>
+<div class="bd"><div class="jog"><svg viewBox="0 0 260 260" id="pt${d}" aria-label="Deck ${d} jog wheel, drag to nudge"><circle cx="130" cy="138" r="130" fill="url(#gs)"/><circle cx="130" cy="130" r="125" fill="#0a0c0c"/><circle cx="130" cy="130" r="121" fill="url(#gj)"/><g id="dm${d}">${[...Array(DIM)].map((_,i)=>`<circle r="12" fill="url(#${i?'gd':d===1?'gm':'gw'})"/>`).join('')}</g><circle cx="130" cy="130" r="83" fill="#090b0b"/><circle cx="130" cy="130" r="80" fill="url(#gk)"/>${[74,69,64,59,54,49,44].map(r=>`<circle cx="130" cy="130" r="${r}" fill="none" stroke="#0d1010" stroke-opacity=".75"/>`).join('')}<circle cx="130" cy="130" r="37" fill="#0c0e0e"/><circle cx="130" cy="130" r="35" fill="url(#gk)"/><text x="130" y="138" text-anchor="middle" fill="#e6ebe9" id="bt${d}" style="font:600 23px var(--cond)"></text></svg></div><div class="pads">${pads(d)}</div><div class="tp"><button class="rb" data-sync="${d}" id="sy${d}" aria-pressed="${s.sync}">Sync</button>${fader(d+'.tempo','tempo',s.c.tempo,'z')}<span class="num mu" id="te${d}"></span></div></div>
+<div class="ts"><button class="rb big" data-cue="${d}">Cue</button><button class="rb big play" data-play="${d}" id="pb${d}" aria-pressed="${s.on}" aria-label="Deck ${d} play or pause">${ICON[s.on?'pause':'play']}</button><button class="rb" data-lock="${d}" aria-pressed="${s.lock}" aria-label="Key lock">Key</button><div class="seg">${[['cue','Cues'],['fx','FX'],['jump','Jump'],['loop','Loop']].map(m=>`<button data-mode="${d}.${m[0]}" aria-pressed="${s.mode===m[0]}">${m[1]}</button>`).join('')}</div></div>`};
+
+/* ---------- drawing ---------- */
+const fitc=cv=>{const r=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight,a=Math.round(w*r),b=Math.round(h*r);if(cv.width!==a||cv.height!==b){cv.width=a;cv.height=b}const g=cv.getContext('2d');g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,w,h);return[g,w,h]};
+const rr=(g,x,y,w,h,r)=>{g.beginPath();g.roundRect(x,y,w,h,r);g.fill()},FONT='500 14px "Barlow Semi Condensed","Arial Narrow",sans-serif';
+const PPB=136,RB=26;
+const wave=d=>{const s=D[d],[g,w,h]=fitc($('w'+d)),top=d===1,cy=top?(h+RB)/2+1:(h-RB)/2-1,H=(h-RB)/2-9,x0=b=>(b-s.pos)*PPB+w/2,lo=s.pos-w/2/PPB,hi=s.pos+w/2/PPB;
+if(s.loop){g.fillStyle=COL[d]+'22';rr(g,x0(s.loop.s),top?RB+4:4,s.loop.len*PPB,h-RB-8,10)}
+for(const p of s.t.ph){if(p.e<lo||p.s>hi)continue;const a=Math.max(x0(p.s)+1.5,-20),b=Math.min(x0(p.e)-1.5,w+20),now=s.pos>=p.s&&s.pos<p.e,y=top?6:h-RB;g.fillStyle=now?COL[d]:'#232929';rr(g,a,y,b-a,RB-6,7);g.save();g.beginPath();g.rect(a,y,b-a-6,RB);g.clip();g.font=FONT;g.fillStyle=now?'#0c1a13':'#a5b0ad';g.fillText(`${p.n}: ${what(p.st).toLowerCase()}`,Math.max(a,0)+10,y+15);g.restore()}
+const st=PPB/32;for(let i=Math.floor(lo*32);i<=hi*32;i++){const a=amp(s.t,i);if(!a)continue;const x=x0(i/32),y=Math.max(1.2,a*H);g.fillStyle=x<w/2?'#4d5755':COL[d];rr(g,x,cy-y,st*.62,y*2,1.3)}
+for(let q=Math.ceil(lo*4);q<=hi*4;q++){if(q<0)continue;g.fillStyle=q%4?'#48524f':'#dfe6e3';g.beginPath();g.arc(x0(q/4),top?h-3:3,q%4?1.2:2.2,0,7);g.fill()}};
+const map=d=>{const s=D[d],cv=$('ov'+d);if(!cv.clientWidth)return;const[g,w,h]=fitc(cv),L=54,W=w-L-2,t=s.t,n=Math.floor(W/8.4),X=b=>L+b/t.bars*W;
+for(let x=0;x<W/4;x++){const b=x/(W/4)*t.bars,a=vol(t,b,x),y=1+a*15;g.fillStyle=b<s.pos?'#4d5755':'#cfd7d4';rr(g,L+x*4,17-y,2.2,y*2,1)}
+g.font=FONT;['Drums','Bass','Melody','Vocals'].forEach((nm,r)=>{const y=46+r*18;g.fillStyle='#95a19e';g.fillText(nm,0,y+5);for(let c=0;c<n;c++){const b=(c+.5)/n*t.bars,p=at(t,b),v=p.st[r];g.fillStyle=v>.3?COL[d]:'#262c2c';g.globalAlpha=v>.3?(b<s.pos?.35:.45+.55*v):1;g.beginPath();g.arc(L+(c+.5)/n*W,y,2.7,0,7);g.fill()}g.globalAlpha=1});
+g.fillStyle='#fff';rr(g,X(s.pos)-1,0,2,h,1)};
+const plan=()=>{const a=D[1],b=D[2],o=a.t.ph.find(p=>p.s>=a.pos-.25&&p.st[2]<.3&&p.st[3]<.3)||a.t.ph.at(-1),i=b.t.ph[0],k=b.t.ph.find(p=>p.st[1]>.3),g=Math.abs(bpm(1)/b.t.bpm-1)*100;return{o,i,k,gap:g,ok:i.st[2]<.3&&i.st[3]<.3&&g<=6}};
+const tip=()=>{const a=D[1],b=D[2],p=plan(),n=Math.max(0,p.o.s-a.pos);$('setup').hidden=!p.ok||(a.on&&b.on);
+if(p.ok&&a.on&&b.on){const s=p.k.s-b.pos,e=at(a.t,a.pos);$('tip').innerHTML=s>0?`<b>Swap the bass in ${Math.ceil(s)} bars.</b> <span class="mu">${b.t.n}'s bass comes in at its bar ${p.k.s}. Keep its low EQ cut until then, and cut ${a.t.n}'s low as you open it.</span>`:`<b>Take ${a.t.n} out by bar ${Math.round(e.e)}.</b> <span class="mu">Its ${e.n.toLowerCase()} ends there, and ${b.t.n} now carries the bass.</span>`;return}
+$('tip').innerHTML=p.ok?`<b>Start ${b.t.n} at bar ${p.o.s}${n>.05?`, in ${Math.ceil(n)} bars`:', now'}.</b> <span class="mu">${a.t.n} drops to ${what(p.o.st).toLowerCase()} there, and ${b.t.n} opens with ${what(p.i.st).toLowerCase()}. Swap the bass ${p.k.s} bars later.</span>`:`<b>No clean blend from ${a.t.n} into ${b.t.n}.</b> <span class="mu">${p.gap>6?`Tempos are ${Math.round(p.gap)}% apart`:'Both tracks have melody or vocals'}${p.i.st[3]>.3?', and vocals start in the first bar':''}. Try an echo out and a hard cut.</span>`};
+let tb=-1;
+const frame=()=>{if(view!=='perform')return;for(const d of[1,2]){const s=D[d],B=bpm(d),t=s.t,p=at(t,s.pos),nx=t.ph[t.ph.indexOf(p)+1];wave(d);map(d);
+$('bp'+d).textContent=B.toFixed(1);$('tl'+d).textContent=mmss((t.bars-s.pos)*240/B)+' left';$('te'+d).textContent=((s.c.tempo-.5)*12).toFixed(1)+'%';$('bt'+d).textContent=`${Math.floor(s.pos)}.${Math.floor(s.pos%1*4)+1}`;
+$('nw'+d).innerHTML=`<b>${p.n}</b>, ${what(p.st).toLowerCase()}`;$('nx'+d).textContent=nx?`${nx.n} in ${Math.ceil(nx.s-s.pos)} bars`:'Last phrase';
+[...$('dm'+d).children].forEach((c,i)=>{const a=(i/DIM*360-90+s.pos*375)*Math.PI/180;c.setAttribute('cx',130+102*Math.cos(a));c.setAttribute('cy',130+102*Math.sin(a))});
+const cut=FX.on&&FX.type==='Trans'&&(FX.ch==='b'||+FX.ch===d)&&mod(s.pos*4/BT[FX.b][1],1)>.5,side=d===1?Math.min(1,2-2*xf):Math.min(1,2*xf),lv=s.on&&!cut?amp(t,Math.floor(s.pos*32))*s.c.vol*side*(.55+.45*Math.min(1,s.c.low*2)):0;
+s.lv=Math.max(lv,(s.lv||0)*.86);if(!s.on)s.lv=0;for(let r=0;r<12;r++)leds[r*2+d-1].className='led'+(s.lv*17>11-r?(r<1?' w':' on'):'')}
+tip();status()};
+let raf=0,pt=0;const loop=n=>{const dt=Math.min(.1,(n-pt)/1000);pt=n;for(const d of[1,2]){const s=D[d];if(!s.on)continue;s.pos+=dt*bpm(d)/240;if(s.loop&&s.pos>=s.loop.s+s.loop.len)s.pos-=s.loop.len;if(s.pos>=s.t.bars-.01){s.pos=s.t.bars-.01;s.on=false;btn(d)}}if(recOn)recT+=dt;frame();raf=D[1].on||D[2].on?requestAnimationFrame(loop):0};
+const run=()=>{if(!raf){pt=performance.now();raf=requestAnimationFrame(loop)}};
+const btn=d=>{$('pb'+d).innerHTML=ICON[D[d].on?'pause':'play'];$('pb'+d).setAttribute('aria-pressed',D[d].on)};
+const jump=(d,b)=>{D[d].pos=clamp(b,0,D[d].t.bars-.01);D[d].loop=null;frame()};
+const sync=d=>{const s=D[d],o=D[3-d],t=.5+(bpm(3-d)/s.t.bpm-1)/.12;if(t<0||t>1){s.sync=false;status(`Deck ${d} can't sync: tempos are ${Math.round(Math.abs(bpm(3-d)/s.t.bpm-1)*100)}% apart`);return false}s.c.tempo=t;s.sync=true;s.pos=clamp(Math.round(s.pos-o.pos%1)+o.pos%1,0,s.t.bars-.01);return true};
+$('setup').onclick=()=>{const p=plan();jump(1,p.o.s);D[2].pos=0;D[2].cue=0;sync(2);deck(2);log(`jump to suggested start, bar ${p.o.s}`);frame()};
+$('v-perform').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const x=b.dataset;
+if(x.play){const s=D[x.play];s.on=!s.on;btn(x.play);log(`deck ${x.play} ${s.on?'play':'pause'}`);if(s.on)run()}
+else if(x.cue){const s=D[x.cue];if(s.on){s.on=false;btn(x.cue);jump(x.cue,s.cue)}else s.cue=s.pos;log(`deck ${x.cue} cue`);frame()}
+else if(x.sync){const s=D[x.sync];if(s.sync){s.sync=false;log(`deck ${x.sync} sync off`)}else if(sync(+x.sync))log(`deck ${x.sync} sync on`);deck(+x.sync);frame()}
+else if(x.lock){const s=D[x.lock];s.lock=!s.lock;b.setAttribute('aria-pressed',s.lock);log(`deck ${x.lock} key lock ${s.lock?'on':'off'}`)}
+else if(x.ph){const s=D[x.ph];s.ph=!s.ph;b.setAttribute('aria-pressed',s.ph);log(`deck ${x.ph} headphones ${s.ph?'on':'off'}`)}
+else if(x.mode){const[d,m]=x.mode.split('.');D[d].mode=m;deck(+d);frame()}
+else if(x.pad){const[d,i]=x.pad.split('.').map(Number),s=D[d];if(s.mode==='fx'){s.pf=s.pf===i?null:i;log(`deck ${d} pad ${PF[i]} ${s.pf===i?'on':'off'}`)}else if(s.mode==='cue'){const q=s.t.cues[i];if(q){jump(d,q[0]);log(`deck ${d} hot cue ${q[1]}`)}else{s.t.cues.push([Math.round(s.pos),'Cue']);log(`deck ${d} set hot cue at bar ${Math.round(s.pos)}`)}}else if(s.mode==='loop'){const l=x.b/4;s.loop=s.loop?.len===l?null:{s:Math.floor(s.pos*4)/4,len:l};log(`deck ${d} loop ${s.loop?x.b+' beats':'off'}`)}else{jump(d,s.pos+x.b/4);log(`deck ${d} jump ${x.b} beats`)}$('k'+d).querySelector('.pads').innerHTML=pads(d);frame()}
+else if(x.load)load(b)});
+const load=b=>{const[d,i]=b.dataset.load.split('.').map(Number),o=D[d];if(o.on){status(`Deck ${d} is playing. Pause it before loading.`);return false}D[d]={...mk(i,0,o.c.vol,o.c.low),mode:o.mode,ph:o.ph,c:{...o.c,tempo:.5}};deck(d);log(`deck ${d} load ${T[i].n}`);browse();frame();return true};
+let drag=null;
+$('v-perform').addEventListener('pointerdown',e=>{const c=e.target.closest('[data-c]'),w=e.target.closest('canvas,.jog svg');if(c){e.preventDefault();c.focus({preventScroll:true});drag={c,x:e.clientX,y:e.clientY,v:valC(c)}}else if(w){const d=+w.id.slice(-1);if(w.id.startsWith('ov')){const r=w.getBoundingClientRect();jump(d,(e.clientX-r.left-54)/(r.width-56)*D[d].t.bars);log(`deck ${d} needle jump`);return}drag={d,x:e.clientX,v:D[d].pos,k:w.tagName==='CANVAS'?-1/PPB:1/240}}else return;try{e.target.setPointerCapture(e.pointerId)}catch{}});
+addEventListener('pointermove',e=>{if(!drag)return;if(drag.c){const c=drag.c,f=c.classList.contains('fd')?c.clientHeight-38:140;setC(c,drag.v+(c.dataset.c==='x'?(e.clientX-drag.x)/(c.clientWidth-38):(drag.y-e.clientY)/f))}else{D[drag.d].pos=clamp(drag.v+(e.clientX-drag.x)*drag.k,0,D[drag.d].t.bars-.01);drag.m=1;frame()}});
+for(const n of['pointerup','pointercancel'])addEventListener(n,()=>{if(drag?.m)log(`deck ${drag.d} jog`);drag=null});
+$('v-perform').addEventListener('dblclick',e=>{const c=e.target.closest('.kn,.xf');if(c)setC(c,.5)});
+$('v-perform').addEventListener('keydown',e=>{const c=e.target.closest('[data-c]'),s={ArrowUp:.05,ArrowRight:.05,ArrowDown:-.05,ArrowLeft:-.05}[e.key];if(c&&s){e.preventDefault();setC(c,valC(c)+s)}});
+$('rec').onclick=()=>{recOn=!recOn;note='';if(recOn){moves=0;recT=0;lastLog='recording started'}$('rec').setAttribute('aria-pressed',recOn);status()};
+
+/* ---------- library and phrases ---------- */
+const HEAD='<tr><th>Track</th><th>Preview</th><th>BPM</th><th>Key</th><th>Length</th><th>With deck 1</th><th>Load</th></tr>';
+const tr=(t,s)=>{const f=fit(t,D[1].t);return`<tr ${s===undefined?'':`data-sel="${t.i}" style="cursor:pointer" class="${s===t.i?'sel':''}"`}><td>${t.n}<br><span class="mu" style="font-weight:400">${t.by}</span></td><td>${pv(t)}</td><td class="num">${t.bpm.toFixed(1)}</td><td>${t.key}</td><td class="num">${mmss(t.sec)}</td><td>${lamp(f[1],f[0])}</td><td style="white-space:nowrap">${t.ok?`<button class="rb d1" data-load="1.${t.i}" aria-label="Load ${t.n} to deck 1">1</button>&nbsp; <button class="rb d2" data-load="2.${t.i}" aria-label="Load ${t.n} to deck 2">2</button>`:lamp(0,'File missing')}</td></tr>`};
+const browse=()=>{$('br').innerHTML=T.map(t=>tr(t)).join('')};$('bh').innerHTML=$('lh').innerHTML=HEAD;
+let sel=2,pi=4,flt='all';const FL={all:['All',()=>1],good:['Fits deck 1',t=>fit(t,D[1].t)[1]],miss:['Missing',t=>!t.ok]};
+const lib=()=>{const q=$('q').value.trim().toLowerCase(),r=T.filter(t=>(t.n+' '+t.by).toLowerCase().includes(q)&&FL[flt][1](t));
+$('filters').innerHTML=Object.entries(FL).map(([k,f])=>`<button data-f="${k}" aria-pressed="${k===flt}">${f[0]}</button>`).join('');
+$('lib').innerHTML=r.map(t=>tr(t,sel)).join('')||'<tr><td colspan="7">No track matches. Clear the search or filter.</td></tr>';phr()};
+const NAMES=['Intro','Verse','Build','Drop','Chorus','Break','Groove','Bridge','Outro'];
+const phr=()=>{const t=T[sel],g=$('phg'),p=t.ph[pi];$('pht').textContent=`Phrases in ${t.n}`;g.style.gridTemplateColumns=`70px ${t.ph.map(x=>`minmax(78px,${Math.round(x.e-x.s)}fr)`).join(' ')}`;
+g.innerHTML='<span>Bar</span>'+t.ph.map((x,i)=>`<button data-p="${i}" aria-pressed="${i===pi}"><b>${x.n}</b><span class="num">${x.s} to ${Math.round(x.e)}</span></button>`).join('')+['Drums','Bass','Melody','Vocals'].map((n,r)=>`<span>${n}</span>`+t.ph.map(x=>`<i style="${x.st[r]>.3?`background:${MINT};opacity:${(.35+.65*x.st[r]).toFixed(2)}`:''}"></i>`).join('')).join('');
+const len=Math.round(p.e-p.s),clean=p.st[2]<.3&&p.st[3]<.3,mi=t.ph.find(x=>x.st[2]<.3&&x.st[3]<.3),mo=t.ph.findLast(x=>x.st[2]<.3&&x.st[3]<.3);
+$('phd').innerHTML=`<div class="pn"><h4>${what(p.st)}</h4><p>Bars ${p.s} to ${Math.round(p.e)}, ${len} bars. ${p.ed?'Confirmed by you.':p.cf<70?`Only ${p.cf}% sure, so check this one.`:`${p.cf}% sure.`}</p><div class="bar"><select id="pn" aria-label="Phrase name">${NAMES.map(n=>`<option ${n===p.n?'selected':''}>${n}</option>`).join('')}</select><button class="sm" id="pok" ${p.ed?'disabled':''}>${p.ed?'Confirmed':'Looks right'}</button></div></div>
+<div class="pn"><h4>How to use it</h4><p>${clean?`Safe to blend: no melody or vocals to clash. Good for a ${len>=16?'16':'8'}-bar transition.`:p.st[3]>.3?'Vocals here. Keep the other track instrumental, or wait for the phrase to end.':!has(p.st)[0]?'No drums. Bring in the other track\'s drums underneath, or use reverb into the next drop.':'Melody is busy. Check the keys match before you blend over it.'}</p>${lamp(clean,clean?'Easy to mix':'Mix with care')}</div>
+<div class="pn"><h4>Best mix points</h4><p>${mi?`Mix in from bar ${mi.s}, ${what(mi.st).toLowerCase()}.<br>Mix out from bar ${mo.s}, ${what(mo.st).toLowerCase()}.`:'No drum or bass section to blend with. Plan a cut or an echo out.'}</p>${lamp(!!mi,mi?`${Math.round(mi.e-mi.s)} bars in, ${Math.round(mo.e-mo.s)} bars out`:'No clean section')}</div>`};
+$('q').oninput=lib;$('filters').onclick=e=>{const b=e.target.closest('[data-f]');if(b){flt=b.dataset.f;lib()}};
+$('lib').onclick=e=>{const b=e.target.closest('[data-load]');if(b){if(load(b))show('perform');return}const r=e.target.closest('[data-sel]');if(r){sel=+r.dataset.sel;pi=0;lib()}};
+$('phg').onclick=e=>{const b=e.target.closest('[data-p]');if(b){pi=+b.dataset.p;phr()}};
+$('phd').addEventListener('click',e=>{if(e.target.id==='pok'){T[sel].ph[pi].ed=1;phr()}});
+$('phd').addEventListener('change',e=>{if(e.target.id==='pn'){const p=T[sel].ph[pi];p.n=e.target.value;p.ed=1;T[sel].cues=T[sel].ph.slice(0,7).map(x=>[x.s,x.n]);for(const d of[1,2])if(D[d].t===T[sel])deck(d);phr()}});
+
+/* ---------- replay: the mixer is always computed from these control points [bar, value] ---------- */
+const END=32,SPB=1.875,K={1:{vol:[[0,.9],[24,.9],[28,0]],low:[[0,.5],[20,.5],[20.25,0]],mid:[[0,.5]],hi:[[0,.5],[22,.5],[26,.25]]},2:{vol:[[0,0],[8,0],[12,.9]],low:[[0,0],[18,0],[18.25,.5]],mid:[[0,.5]],hi:[[0,.3],[10,.3],[12,.5]]}};
+const G={1:[[0,.5],[16,.5],[16.25,0]],2:[[0,0],[16,0],[16.25,.5]]};
+const val=(p,b)=>{let i=p.length-1;while(i>0&&p[i][0]>b)i--;const x=p[i],y=p[i+1];return y?x[1]+(y[1]-x[1])*(b-x[0])/(y[0]-x[0]):x[1]};
+const M=[[0,1,'Playing, recording starts'],[4,2,'Play, 18 ms late'],[5,2,'Jog nudge to 4 ms'],[8,2,'Channel fader up'],[12,2,'Fader at top'],[14,2,'Trans on, 1/2 beat'],[16,2,'Trans off'],[18,2,'Low EQ to centre'],[20,1,'Low EQ cut'],[22,1,'High EQ down'],[24,1,'Channel fader down'],[26,1,'Echo on, 3/4 beat'],[28,1,'Stop, echo rings out']];
+const say=[[0,'Night Bus plays alone.'],[4,'Glass Floor starts 18 ms late, then a nudge pulls it in.'],[8,'Glass Floor fades in with its bass cut. Good timing, right on the phrase.'],[14,'Trans chops Glass Floor on the half beat to build into the phrase.'],[16,'The phrase changes here. This was the moment to swap the bass.'],[18,'Both basslines are playing together for 2 bars, or 3.75 seconds.'],[20.25,'The bass swap is done, 4 bars after the phrase change.'],[24,'Night Bus starts fading out, right on the phrase.'],[26,'Echo on Night Bus covers the end of its fade.'],[28,'Night Bus stops and its echo rings out for another bar and a half.'],[29.5,'Glass Floor is alone. The transition is complete.']];
+const last=(l,b)=>l.reduce((r,x,i)=>x[0]<=b?i:r,0);
+let bar=18.8,on=false,speed=1,ghost=false,prev=0,view='perform',pair=0,chain=['t1','t2'],lm=-1;
+const curve=p=>[...p,[END,p.at(-1)[1]]].map((q,i)=>(i?'L':'M')+q[0]*12+' '+(88-q[1]*56)).join('');
+const rw=(t,f,to,off)=>{let d='';for(let i=f*6;i<to*6;i++){const b=i/6+off,a=Math.max(amp(t,Math.floor(b)*32+(i%6?4:0)),amp(t,Math.floor(b*32)));d+=`M${i*2+1} ${63-a*28}V${63+a*28}`}return d};
+const svg=x=>`<svg viewBox="0 0 384 100" preserveAspectRatio="none" aria-hidden="true">${[8,16,24].map(b=>`<path d="M${b*12} 0V100" stroke="#2a3131"/>`).join('')}${x}</svg>`,pa=(d,c,w=3,o='')=>`<path d="${d}" stroke="${c}" stroke-width="${w}" ${o}/>`;
+const lanes=()=>{$('lanes').innerHTML=`<div class="lane"><span class="d1">1 Night Bus</span>${svg('<g class="wf">'+pa(rw(T[0],0,28,152),MINT,2.4)+'</g>')}</div><div class="lane"><span class="d2">2 Glass Floor</span>${svg('<g class="wf">'+pa(rw(T[1],4,32,-4),WHITE,2.4)+'</g>')}</div><div class="lane"><span>Low EQ</span><div class="flag" style="left:56.5%;width:6.5%"></div>${svg(pa(curve(K[1].low),MINT)+pa(curve(K[2].low),WHITE)+(ghost?pa(curve(G[1]),MINT,2,'stroke-dasharray="3 6"')+pa(curve(G[2]),WHITE,2,'stroke-dasharray="3 6"'):''))}<div class="flagt">Both basslines</div></div><div class="lane"><span>Faders</span>${svg(pa(curve(K[1].vol),MINT)+pa(curve(K[2].vol),WHITE))}</div><div class="lane"><span>Effects</span>${svg('')}<div class="blk" style="left:43.75%;width:6.25%;background:${WHITE}">Trans</div><div class="blk" style="left:81.25%;width:6.25%;background:${MINT};border-radius:9px 0 0 9px">Echo</div><div class="blk t" style="left:87.5%;width:4.7%;background:${MINT}"></div></div><div class="hd" id="head"></div>`};
+const draw=()=>{const s=bar*SPB,off=bar<4?null:bar<5?18:bar<6?18-14*(bar-5):4;$('head').style.left=bar/END*100+'%';$('seek').value=bar;
+$('mixR').innerHTML=[1,2].map(d=>`<div><b class="d${d}">Deck ${d}</b>${knob('','High',val(K[d].hi,bar))}${fader('','',val(K[d].vol,bar))}${knob('','Mid',val(K[d].mid,bar))}${knob('','Low',val(K[d].low,bar))}</div>`).join('');
+$('clock').textContent=`Bar ${Math.floor(bar)}, ${mmss(s)}${off===null||bar>=28?'':`, beats ${Math.round(off)} ms apart`}`;
+const i=last(M,bar);if(i!==lm){lm=i;[...$('moves').children].forEach((l,j)=>l.classList.toggle('on',j===i))}const l=$('moves').children[i];if(l&&l.offsetTop)$('moves').scrollTop=l.offsetTop-130;
+const t=say[last(say,bar)][1];if($('msg').textContent!==t)$('msg').textContent=t};
+const setPlay=v=>{on=v;$('play').innerHTML=ICON[v?'pause':'play'];$('play').setAttribute('aria-pressed',v);if(v){prev=0;requestAnimationFrame(tick)}};
+const tick=n=>{if(!on)return;if(prev)bar+=(n-prev)/1000/SPB*speed;prev=n;if(bar>=END){bar=END;setPlay(false)}draw();if(on)requestAnimationFrame(tick)};
+const seek=b=>{bar=clamp(b,0,END);draw()};
+$('moves').innerHTML=M.map(m=>`<li><button data-b="${m[0]}"><span class="num mu">${m[0]}</span><b class="d${m[1]}">${m[1]}</b>${m[2]}</button></li>`).join('');
+$('moves').onclick=e=>{const b=e.target.closest('button');if(b)seek(+b.dataset.b)};
+$('ruler').innerHTML=[0,8,16,24].map(b=>`<i style="left:${b/END*100}%">${b||'Bar 0'}</i>`).join('');
+$('seek').oninput=e=>seek(+e.target.value);$('lanes').onclick=e=>{const r=$('lanes').getBoundingClientRect();seek((e.clientX-r.left)/r.width*END)};
+$('play').onclick=()=>{if(bar>=END)bar=0;setPlay(!on)};$('speed').onclick=()=>{speed=speed===4?.5:speed*2;$('speed').textContent=`Speed ${speed}x`};
+$('ghost').onclick=()=>{ghost=!ghost;$('ghost').setAttribute('aria-pressed',ghost);lanes();draw()};
+$('punch').onclick=()=>{setPlay(false);$('msg').textContent=`Take 8 would start at bar ${Math.floor(bar)} with the mixer exactly as shown. Turn each knob to its on-screen position to pick it up.`};
+
+/* ---------- sets: runs the join rule from the plan ---------- */
+const join=(x,y)=>{const f=y[2]-x[3],c=Math.abs(y[4]/x[4]-1)*100;if(f<0)return[`Jump back ${-f} bars`,`Starts ${-f} bars too early. Jump back a phrase, then listen.`,0];if(c>.05)return['Tempo ramp',`${f} free bars. Ease from ${x[4]} to ${y[4]} BPM over ${Math.ceil(c/.5)} bars.`,1];return['Clean join',`${f} free bars at the same tempo.`,1]};
+const sets=()=>{const c=chain.map(i=>X[i]),names=[c[0][0],...c.map(t=>t[1])],end=c.at(-1);
+$('chain').innerHTML=names.map((n,i)=>{const t=T.find(q=>q.n===n),j=i&&i<c.length?join(c[i-1],c[i]):null;return`<div class="tk"><b>${n}</b><span class="mu num">${t.bpm.toFixed(1)}, ${t.key}</span>${pv(t)}${j?lamp(j[2],j[0]):`<span class="mu">${i?'Closes the set':'Opens the set'}</span>`}</div>`+(i<c.length?`<div class="jn num">Out at bar ${c[i][2]}<br>${c[i][4]} BPM</div>`:'')}).join('');
+$('setlen').textContent=`${names.length} tracks, ${c.length} saved transitions`;$('undo').disabled=chain.length<2;$('nexth').textContent=`Continue from ${end[1]}`;
+$('next').innerHTML=Object.entries(X).filter(([,t])=>t[0]===end[1]).map(([k,t])=>{const rep=names.includes(t[1]),j=join(end,t);return`<div class="row"><div class="bar"><b style="min-width:120px;font-size:17px">${t[1]}</b>${rep?'<span class="mu">Already in this set</span>':lamp(j[2],j[0])+`<span class="mu">${j[1]}</span>`}</div><button class="sm" data-k="${k}" ${rep?'disabled':''}>Add</button></div>`}).join('')||`<p class="mu">Nothing saved yet. Practise a transition out of ${end[1]} to continue the set.</p>`;$('chain').scrollLeft=9999};
+$('next').onclick=e=>{const b=e.target.closest('[data-k]');if(b){chain.push(b.dataset.k);sets()}};$('undo').onclick=()=>{if(chain.length>1){chain.pop();sets()}};
+
+/* ---------- coach ---------- */
+const C=[{n:'Night Bus into Glass Floor',v:'Blends with one change',s:'Your timing is tight. The bass swap came late, so both basslines ran together. You were late in four of your last five takes of this pair.',m:[['Beat offset after nudge','4 ms',1],['Both basslines together','3.75 s',0],['Distance from phrase','4 bars',0],['Key distance','1 step',1],['Echo tail, bass cut','1.5 bars',1],['Loudness change','1.1 LU',1]],a:[['Swap at bar 16','Move both low EQ turns to the phrase change.'],['Shorter blend','Enter at bar 8 and leave by bar 16. Less overlap to manage.'],['Echo out','Cut deck 1 at bar 24 with a 3/4 beat echo. Quicker, and no long fade to manage.']]},
+{n:'Glass Floor into Paper Moon',v:'Blends as it is',s:'Same key, matching tempo and a clear drum intro. This is one of your most reliable pairs.',m:[['Beat offset','3 ms',1],['Both basslines together','0.2 s',1],['Distance from phrase','0 bars',1],['Key distance','0 steps',1],['Loudness change','0.6 LU',1]],a:[['Longer blend','Start over the outro, where Glass Floor is drums only.'],['Double drop','Line up both drops for a bigger moment.']]},
+{n:'Paper Moon into Old Rooftop',v:'No blend with this file',s:'Old Rooftop would need to play 36% faster, and vocals start in its first bar. No simulated blend stayed inside your limits.',m:[['Tempo change needed','36%',0],['Drum or bass intro','None',0],['Both vocals together','14 s',0],['Key distance','6 steps and mode',0]],a:[['Echo out and cut','Let Paper Moon ring out, then start Old Rooftop at its own tempo.'],['Find another version','An instrumental or DJ edit near 128 BPM would open up a blend.']]}];
+const coach=()=>{const c=C[pair];$('pair').value=pair;$('coach').innerHTML=`<div class="pn" style="padding:26px"><p class="vd">${c.v}</p><p style="font-size:17px;margin-top:10px">${c.s}</p></div><div class="cg"><div class="pn"><h4 style="margin-bottom:6px">Measured</h4>${c.m.map(r=>`<div class="row" style="grid-template-columns:1fr auto 104px"><span>${r[0]}</span><b class="num">${r[1]}</b>${lamp(r[2],r[2]?'Fine':'Over limit')}</div>`).join('')}</div><div class="pn"><h4 style="margin-bottom:6px">Other approaches</h4>${c.a.map(r=>`<div class="row"><div><b style="font-size:16px">${r[0]}</b><p>${r[1]}</p></div><button class="sm" data-go aria-label="Practise: ${r[0]}">Practise</button></div>`).join('')}</div></div>`};
+$('pair').innerHTML=C.map((c,i)=>`<option value="${i}">${c.n}</option>`).join('');$('pair').onchange=e=>{pair=+e.target.value;coach()};$('coach').onclick=e=>{if(e.target.closest('[data-go]'))show('perform')};
+
+/* ---------- plan page ---------- */
+$('stages').innerHTML=[['Trial and engine proof','Try openDJ with your FLX4. Then drive its engine from a small test program that logs every move and plays the log back.','The same log, with echo and reverb in it, renders twice to identical audio, and live state matches replay at every keyframe.'],['Usable decks','The Perform screen in Slint, on top of the engine: library, beat grids, cueing, loops, key lock, headphones and the listed effects.','You can practise for an hour with no dropouts and choose it over your current software.'],['Save and replay','Replay screen, scrubbing, compare and take over.','Quit, reopen, and replay last week\'s take with every move in place. Publish the first open release here.'],['Phrase map','Stem splitting, section boundaries, "what is playing" labels, corrections and mix points.','On 30 tracks you mark by ear, nine in ten boundaries land within one bar.'],['Set builder','Find transitions, check joins, build and export sets.','Three separately recorded transitions export as one mix with no audible seam.'],['Measured coach','Metrics, limits, pair verdicts and simulated approaches. No language model.','Its flags agree with your own notes on 20 takes you judged first.'],['Local AI and video','Written explanations, then importing recordings as estimated takes.','Every claim links to a measurement, with the network switched off.']].map(s=>`<li><b>${s[0]}</b>${s[1]}<span>Done when: ${s[2]}</span></li>`).join('');
+document.querySelectorAll('.code button').forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText(b.nextElementSibling.textContent);b.textContent='Copied'}catch{b.textContent='Select to copy'}setTimeout(()=>b.textContent='Copy',1600)});
+
+/* ---------- navigation ---------- */
+const V={perform:['Perform','Perform'],replay:['Replay','Night Bus into Glass Floor, take 7'],library:['Library','Library'],sets:['Sets','Set builder'],coach:['Coach','Coach']};
+$('tabs').innerHTML=Object.entries(V).map(([k,n])=>`<button role="tab" id="t-${k}" data-v="${k}" aria-controls="v-${k}">${n[0]}</button>`).join('');
+const show=k=>{view=k;for(const i in V){$('v-'+i).hidden=i!==k;$('t-'+i).setAttribute('aria-selected',i===k)}$('title').textContent=V[k][1];if(k!=='replay')setPlay(false);else{lm=-1;draw()}if(k==='perform'){browse();frame()}if(k==='library')lib();if(k==='sets')sets()};
+$('tabs').onclick=e=>{const b=e.target.closest('[data-v]');if(b)show(b.dataset.v)};
+const sizes=new ResizeObserver(()=>frame());
+const start=d=>{if(d?.view in V){view=d.view;bar=d.bar;pair=d.pair;chain=d.chain;$('q').value=d.q}sync(2);fxui();mixer();deck(1);deck(2);setPlay(false);lanes();draw();coach();show(view);sizes.observe($('w1'));document.fonts?.ready.then(frame)};
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({view,bar,pair,chain,q:$('q').value}));
+hot?.ready?hot.ready(start):start(hot?.data);
+}
+</script></body></html>

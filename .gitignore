@@ -1,0 +1,25 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# System and editor files
+.DS_Store
+.idea/
+.vscode/
+
+# Music and Segue's own data must never be committed
+*.mp3
+*.wav
+*.aif
+*.aiff
+*.flac
+*.m4a
+*.ogg
+*.db
+*.db-shm
+*.db-wal
+/mixes/
+/cache/
+
+# Secrets
+.env
