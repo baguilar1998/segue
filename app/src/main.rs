@@ -1,8 +1,13 @@
 //! Opens Segue's window and joins it to everything else.
 
+#[cfg(target_os = "macos")]
+mod dock;
+
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
+#[cfg(target_os = "macos")]
+use std::time::Duration;
 
 use segue::screen::{Request, Screen};
 use segue::studio::Studio;
@@ -29,6 +34,10 @@ fn run() -> Result<(), String> {
         })
         .map_err(|e| e.to_string())?
     };
+
+    #[cfg(target_os = "macos")]
+    // Before the window is running, there is no place in the Dock to put it.
+    slint::Timer::single_shot(Duration::ZERO, dock::show_icon);
 
     let show = screen.clone();
     let theirs = studio.clone();

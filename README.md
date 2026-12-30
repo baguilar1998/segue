@@ -1,4 +1,9 @@
-# Segue
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+    <img src="docs/images/logo-light.svg" alt="Segue" width="260">
+  </picture>
+</h1>
 
 **A free, open-source desktop app for practising DJ mixes and learning from them.**
 

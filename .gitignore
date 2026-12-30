@@ -23,3 +23,6 @@
 
 # Secrets
 .env
+
+# Made on the way to the app icon
+*.iconset/
