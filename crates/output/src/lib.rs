@@ -1,6 +1,6 @@
 //! Plays sound through the DJ controller's own sound card, or the computer's
 //! speakers when there is no controller, and moves between them as they come
-//! and go.
+//! and go. The DJ can also choose one.
 
 mod choose;
 
@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample, StreamConfig};
 
-use choose::{best, buffer, Setup};
+use choose::{best, buffer, pick, Setup};
 
 /// Makes sound: fills a buffer which has this many channels. The first two are
 /// the speakers, and the third and fourth the headphones.
@@ -43,6 +43,8 @@ pub struct Status {
     pub load: f32,
     /// Buffers that were late since the sound started.
     pub late: u64,
+    /// Every sound card there is to choose from.
+    pub devices: Vec<String>,
 }
 
 #[derive(Default)]
@@ -67,17 +69,19 @@ impl Health {
 pub struct Output {
     health: Arc<Health>,
     status: Arc<Mutex<Status>>,
-    stop: Option<Sender<()>>,
+    /// Names the sound card to use. The sound stops when this is dropped.
+    choose: Option<Sender<String>>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Output {
     /// Starts playing `source` at this sample rate. `prefer` is part of the
-    /// name of the sound card to use whenever it is there.
-    pub fn start(sample_rate: u32, prefer: &str, source: Source) -> Self {
+    /// name of the sound card to use whenever it is there. `chosen` is the
+    /// whole name of one that goes before it.
+    pub fn start(sample_rate: u32, prefer: &str, chosen: Option<String>, source: Source) -> Self {
         let health = Arc::new(Health::default());
         let status = Arc::new(Mutex::new(Status::default()));
-        let (stop, stopped) = mpsc::channel();
+        let (choose, choices) = mpsc::channel();
         let keeper = Keeper {
             sample_rate,
             prefer: prefer.into(),
@@ -89,13 +93,21 @@ impl Output {
         // and closes them all.
         let thread = std::thread::Builder::new()
             .name("sound output".into())
-            .spawn(move || keeper.run(&stopped))
+            .spawn(move || keeper.run(chosen, &choices))
             .expect("a thread for the sound");
         Self {
             health,
             status,
-            stop: Some(stop),
+            choose: Some(choose),
             thread: Some(thread),
+        }
+    }
+
+    /// Moves the sound to the sound card with this name. While it isn't there,
+    /// the sound goes where it would without a choice.
+    pub fn choose(&self, name: &str) {
+        if let Some(choose) = &self.choose {
+            _ = choose.send(name.into());
         }
     }
 
@@ -113,7 +125,7 @@ impl Output {
 
 impl Drop for Output {
     fn drop(&mut self) {
-        drop(self.stop.take());
+        drop(self.choose.take());
         if let Some(thread) = self.thread.take() {
             _ = thread.join();
         }
@@ -123,7 +135,7 @@ impl Drop for Output {
 /// The sample rate the preferred sound card, or else the computer's own, is
 /// already running at.
 pub fn sample_rate(prefer: &str) -> Option<u32> {
-    let device = find(prefer)?.device;
+    let device = find(all(), None, prefer)?.device;
     Some(device.default_output_config().ok()?.sample_rate())
 }
 
@@ -132,20 +144,25 @@ struct Found {
     name: String,
 }
 
-fn find(prefer: &str) -> Option<Found> {
-    let host = cpal::default_host();
-    let name = |d: &cpal::Device| d.description().map(|d| d.name().to_string()).ok();
-    let preferred = host.output_devices().ok().and_then(|mut all| {
-        all.find_map(|device| {
-            let name = name(&device).filter(|n| n.contains(prefer))?;
-            Some(Found { device, name })
-        })
-    });
-    preferred.or_else(|| {
-        let device = host.default_output_device()?;
-        let name = name(&device).unwrap_or_else(|| "Default output".into());
-        Some(Found { device, name })
-    })
+fn name(device: &cpal::Device) -> Option<String> {
+    Some(device.description().ok()?.name().to_string())
+}
+
+/// Every sound card that can play.
+fn all() -> Vec<Found> {
+    let devices = cpal::default_host().output_devices();
+    let found = |device| name(&device).map(|name| Found { device, name });
+    devices.into_iter().flatten().filter_map(found).collect()
+}
+
+fn find(mut all: Vec<Found>, chosen: Option<&str>, prefer: &str) -> Option<Found> {
+    let names: Vec<_> = all.iter().map(|f| f.name.as_str()).collect();
+    if let Some(i) = pick(&names, chosen, prefer) {
+        return Some(all.swap_remove(i));
+    }
+    let device = cpal::default_host().default_output_device()?;
+    let name = name(&device).unwrap_or_else(|| "Default output".into());
+    Some(Found { device, name })
 }
 
 struct Keeper {
@@ -157,13 +174,16 @@ struct Keeper {
 }
 
 impl Keeper {
-    fn run(&self, stopped: &mpsc::Receiver<()>) {
+    fn run(&self, mut chosen: Option<String>, choices: &mpsc::Receiver<String>) {
         let mut playing: Option<(cpal::Stream, String)> = None;
         loop {
             if self.health.lost.swap(false, Ordering::Relaxed) {
                 playing = None;
             }
-            let found = find(&self.prefer);
+            let all = all();
+            let mut devices: Vec<_> = all.iter().map(|f| f.name.clone()).collect();
+            devices.dedup();
+            let found = find(all, chosen.as_deref(), &self.prefer);
             let here = found.as_ref().map(|f| f.name.as_str());
             if playing.is_none() || playing.as_ref().map(|p| p.1.as_str()) != here {
                 // The old one must stop first: only one may use the source.
@@ -188,9 +208,14 @@ impl Keeper {
                     },
                 };
             }
-            match stopped.recv_timeout(LOOK) {
+            self.status
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .devices = devices;
+            match choices.recv_timeout(LOOK) {
+                Ok(name) => chosen = Some(name),
                 Err(RecvTimeoutError::Timeout) => {}
-                _ => return,
+                Err(RecvTimeoutError::Disconnected) => return,
             }
         }
     }

@@ -352,6 +352,29 @@ fn mixes_are_renamed_in_place() {
 }
 
 #[test]
+fn the_sound_output_is_chosen_from_a_list() {
+    let (screen, asked) = screen();
+    let status = Status {
+        output: "DDJ-FLX4".into(),
+        outputs: vec!["DDJ-FLX4".into(), "MacBook Pro Speakers".into()],
+        ..Status::default()
+    };
+    show(&screen, &deck(), &status);
+    click(&screen, "Sound output");
+    // Something else changes while the list is open.
+    let scanning = Some("Reading 1 of 2 tracks".into());
+    show(&screen, &deck(), &Status { scanning, ..status });
+    click(&screen, "Play through MacBook Pro Speakers");
+    assert_eq!(
+        asked.take(),
+        [Request::Output("MacBook Pro Speakers".into())]
+    );
+    let left =
+        ElementHandle::find_by_accessible_label(&screen.0.ui, "Play through MacBook Pro Speakers");
+    assert_eq!(left.count(), 0, "the list closes");
+}
+
+#[test]
 fn meters_light_up_in_steps() {
     assert_eq!(lamps(0.0, 14), 0);
     assert_eq!(lamps(f64::NAN, 14), 0);

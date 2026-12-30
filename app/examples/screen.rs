@@ -305,6 +305,9 @@ impl Engine {
             status: Status {
                 controller: "DDJ-FLX4".into(),
                 output: "MacBook Pro Speakers".into(),
+                outputs: ["DDJ-FLX4", "MacBook Pro Speakers"]
+                    .map(String::from)
+                    .into(),
                 ..Status::default()
             },
             tracks: [None, None],
@@ -496,6 +499,7 @@ impl Engine {
 
     fn answer(&mut self, request: Request, screen: &Screen) {
         match request {
+            Request::Output(name) => self.status.output = name,
             Request::Action(action) => self.act(&action),
             Request::Load { deck, row } => {
                 let deck = usize::from(deck) - 1;

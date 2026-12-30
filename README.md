@@ -55,7 +55,7 @@ You need Rust from [rustup.rs](https://rustup.rs) and, on a Mac, the Xcode comma
 cargo run --release -p segue
 ```
 
-The first build downloads openDJ's source and takes several minutes. In the app, choose **Add folder** to pick some music, and load tracks from the list. Segue reads your music files but never changes, moves or copies them. It keeps its library and your mixes in `~/Library/Application Support/Segue` on a Mac. To try it without touching that, set `SEGUE_HOME` to another folder.
+The first build downloads openDJ's source and takes several minutes. In the app, choose **Add folder** to pick some music, and load tracks from the list. If a DDJ-FLX4 is plugged in, the sound goes to the speakers connected to it. To hear it somewhere else, click the output name at the top of the window. Segue reads your music files but never changes, moves or copies them. It keeps its library and your mixes in `~/Library/Application Support/Segue` on a Mac. To try it without touching that, set `SEGUE_HOME` to another folder.
 
 `cargo test --release --workspace` runs the tests. They use generated tracks, never real music.
 

@@ -4,6 +4,7 @@
 pub mod clock;
 pub mod pointer;
 pub mod screen;
+mod settings;
 pub mod steady;
 pub mod studio;
 pub mod wave;

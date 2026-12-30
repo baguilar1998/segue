@@ -205,6 +205,17 @@ export component Pill inherits Press {
     }
 }
 
+// A small arrow, for something that opens a list.
+export component Chevron inherits Path {
+    width: Theme.px(8);
+    height: Theme.px(5);
+    viewbox-width: 8;
+    viewbox-height: 5;
+    commands: "M 1 1 L 4 4 L 7 1";
+    stroke: Theme.soft;
+    stroke-width: 1.5px;
+}
+
 // A row of choices, one of them raised.
 export component Choices inherits Well {
     in property <[string]> items;

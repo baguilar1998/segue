@@ -83,6 +83,8 @@ pub enum Request {
     Search(String),
     /// Pick a folder of music to add.
     AddFolder,
+    /// Play sound through the output with this name.
+    Output(String),
     /// Start or stop recording.
     Record(bool),
     /// Replay a saved mix from this many seconds in, by its place in the last
@@ -161,6 +163,10 @@ pub struct Status {
     pub controller: String,
     /// Where the sound goes. Empty when it goes nowhere.
     pub output: String,
+    /// Every place it could go.
+    pub outputs: Vec<String>,
+    /// Whether headphones can have their own sound.
+    pub headphones: bool,
     /// A problem the DJ should know about.
     pub message: Option<String>,
     /// How long the recording is, while there is one.
@@ -623,6 +629,8 @@ impl Inner {
             "The mix is playing the decks. Take over to use them yourself."
         ));
         on!(on_tab_changed, |me| me.show_summary());
+        on!(on_choose_output, |me, name| me
+            .ask(Request::Output(name.into())));
         on!(on_record, |me| {
             let on = me.ui.get_recording();
             me.ask(Request::Record(!on));
@@ -856,6 +864,11 @@ impl Inner {
         let ui = &self.ui;
         ui.set_controller(s.controller.as_str().into());
         ui.set_output(s.output.as_str().into());
+        ui.set_headphones(s.headphones);
+        // Only when they change: a new list would lose a click on the old one.
+        if !ui.get_outputs().iter().eq(s.outputs.iter()) {
+            ui.set_outputs(names(s.outputs.iter().map(String::as_str)));
+        }
         ui.set_message(s.message.as_deref().unwrap_or_default().into());
         ui.set_busy(s.busy.as_deref().unwrap_or_default().into());
         ui.set_recording(s.recording.is_some());

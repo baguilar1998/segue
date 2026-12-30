@@ -1,7 +1,8 @@
 import {
     DeckControls, DeckNow, Hands, Line, MixLine, MixerControls, Move, Pad, ReplayNow, Shared, Theme, Tile, TrackText,
 } from "theme.slint";
-import { Label, Lamp, Pill, Well } from "parts.slint";
+import { Chevron, Label, Lamp, Pill, Press, Well } from "parts.slint";
+import { Outputs } from "outputs.slint";
 import { Lane } from "wave.slint";
 import { Deck } from "deck.slint";
 import { Mixer } from "mixer.slint";
@@ -41,6 +42,8 @@ export component DecksWindow inherits Window {
 
     in property <string> controller;
     in property <string> output;
+    in property <[string]> outputs;
+    in property <bool> headphones;
     in property <string> message;
     in property <bool> recording;
     in property <string> recorded;
@@ -89,6 +92,10 @@ export component DecksWindow inherits Window {
     keys := FocusScope {
         focus-on-tab-navigation: false;
         key-pressed(e) => {
+            if (e.text == Key.Escape && choices.open) {
+                choices.open = false;
+                return accept;
+            }
             if (e.text == " " && !library.typing) {
                 if (!e.repeat && root.replaying) { Hands.locked(); }
                 else if (!e.repeat && root.tracks[0].loaded) { Hands.deck(1, Move.play, root.controls[0].playing ? 0 : 1); }
@@ -154,8 +161,24 @@ export component DecksWindow inherits Window {
                 }
                 HorizontalLayout {
                     spacing: Theme.px(7);
-                    VerticalLayout { alignment: center; Lamp { on: root.output != ""; } }
-                    Label { text: root.output == "" ? "No sound output" : root.output; color: Theme.soft; font-size: Theme.small; }
+                    output-button := Press {
+                        label: "Sound output";
+                        radius: Theme.px(6);
+                        toggles: true;
+                        on: choices.open;
+                        clicked => { choices.open = !choices.open; }
+                        HorizontalLayout {
+                            spacing: Theme.px(7);
+                            VerticalLayout { alignment: center; Lamp { on: root.output != ""; } }
+                            Label {
+                                accessible-role: none;
+                                text: root.output == "" ? "No sound output" : root.output;
+                                color: output-button.hover || choices.open ? Theme.ink : Theme.soft;
+                                font-size: Theme.small;
+                            }
+                            VerticalLayout { alignment: center; Chevron { } }
+                        }
+                    }
                     VerticalLayout {
                         alignment: center;
                         HorizontalLayout {
@@ -296,6 +319,16 @@ export component DecksWindow inherits Window {
             notice: root.notice;
             one-busy: root.controls[0].playing;
             two-busy: root.controls[1].playing;
+        }
+
+        // Over everything else.
+        choices := Outputs {
+            left: output-button.absolute-position.x;
+            top: root.top-height - Theme.px(4);
+            outputs: root.outputs;
+            current: root.output;
+            headphones: root.headphones;
+            closed => { keys.focus(); }
         }
     }
 }

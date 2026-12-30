@@ -1,5 +1,7 @@
 //! Opens the sound card and plays silence for a few seconds, to check that it
 //! asks for sound on time: `cargo run --release -p segue-output --example silence`
+//!
+//! Add the name of a sound card to move there after a second.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -14,8 +16,11 @@ fn main() {
         out.fill(0.0);
         count.fetch_add(out.len() / channels, Ordering::Relaxed);
     }));
-    let output = segue_output::Output::start(rate, prefer, source);
-    for _ in 0..3 {
+    let output = segue_output::Output::start(rate, prefer, None, source);
+    for second in 0..4 {
+        if let (1, Some(name)) = (second, std::env::args().nth(1)) {
+            output.choose(&name);
+        }
         std::thread::sleep(Duration::from_secs(1));
         let frames = asked.swap(0, Ordering::Relaxed);
         println!("{frames} of {rate} frames, {:?}", output.status());

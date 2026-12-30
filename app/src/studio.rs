@@ -16,6 +16,7 @@ use segue_output::Output;
 use segue_player::{DeckView, MixerView, OnDeck, Tracks};
 
 use crate::screen::{MixRow, Replaying, Request, Row, Status, TrackInfo};
+use crate::settings;
 
 /// Every mix is made at this rate, so that any of them can be replayed
 /// whatever sound card is plugged in. It is what most music is sold at.
@@ -81,6 +82,7 @@ pub struct Studio {
     connection: Option<Connection>,
     output: Option<Output>,
     booth: Option<Arc<Booth>>,
+    folder: PathBuf,
     library: Arc<Library>,
     fetch: Option<Sender<Fetch>>,
     look: Option<Sender<PathBuf>>,
@@ -137,6 +139,7 @@ impl Studio {
             connection: None,
             output: None,
             booth: Some(booth.clone()),
+            folder: folder.into(),
             library,
             fetch: Some(fetch),
             look: Some(look),
@@ -160,7 +163,8 @@ impl Studio {
             turn,
         };
         if hardware {
-            studio.output = Some(Output::start(SAMPLE_RATE, FLX4, booth.source()));
+            let chosen = settings::output(folder);
+            studio.output = Some(Output::start(SAMPLE_RATE, FLX4, chosen, booth.source()));
             studio.connect(booth);
         }
         Ok(studio)
@@ -204,6 +208,13 @@ impl Studio {
             }
             // Only the window can ask which folder.
             Request::AddFolder => Ok(()),
+            Request::Output(name) => {
+                if let Some(output) = &self.output {
+                    output.choose(&name);
+                }
+                settings::keep_output(&self.folder, &name)
+                    .map_err(|e| format!("The sound output wasn't remembered: {e}"))
+            }
             Request::Record(true) => self.booth().record(&title()),
             Request::Record(false) => {
                 self.mixes_changed = true;
@@ -385,6 +396,8 @@ impl Studio {
                 _ => String::new(),
             },
             output: output.device.unwrap_or_default(),
+            outputs: output.devices,
+            headphones: output.headphones,
             message: self
                 .booth()
                 .problem()
