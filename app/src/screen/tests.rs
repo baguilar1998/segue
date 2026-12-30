@@ -401,6 +401,49 @@ fn sections_say_what_plays_in_them() {
 }
 
 #[test]
+fn suggestions_show_until_a_replay_starts() {
+    let (screen, _) = screen();
+    let mut song = (*track()).clone();
+    let section = |start, end, bass| Section {
+        start,
+        end,
+        name: "Drop".into(),
+        drums: true,
+        bass,
+        melody: false,
+    };
+    song.sections = vec![section(0.0, 160.0, true), section(160.0, 200.0, false)];
+    let song = Arc::new(song);
+    screen.set_track(1, Some(song.clone()));
+    screen.set_track(2, Some(song));
+    let playing = DeckView {
+        playing: true,
+        seconds: 120.0,
+        volume: 1.0,
+        ..deck()
+    };
+    let update = |status: &Status| {
+        let decks = [playing.clone(), deck()];
+        screen.update(&decks, &MixerView::default(), status);
+        screen.0.ui.get_suggestion()
+    };
+    assert_eq!(
+        update(&Status::default()),
+        "Start deck 2 in 20 bars, when deck 1 loses its bass"
+    );
+    let replay = Some(Replaying::default());
+    assert_eq!(
+        update(&Status {
+            replay,
+            ..Status::default()
+        }),
+        ""
+    );
+    screen.set_track(2, None);
+    assert_eq!(update(&Status::default()), "");
+}
+
+#[test]
 fn meters_light_up_in_steps() {
     assert_eq!(lamps(0.0, 14), 0);
     assert_eq!(lamps(f64::NAN, 14), 0);

@@ -7,4 +7,5 @@ pub mod screen;
 mod settings;
 pub mod steady;
 pub mod studio;
+mod suggest;
 pub mod wave;
