@@ -11,6 +11,7 @@ jiff = "1"
 opendj-engine.workspace = true
 rfd = "0.18"
 segue-booth.workspace = true
+segue-coach.workspace = true
 segue-controllers.workspace = true
 segue-library.workspace = true
 segue-mixes.workspace = true

@@ -9,3 +9,39 @@ pub mod steady;
 pub mod studio;
 mod suggest;
 pub mod wave;
+
+use std::cell::RefCell;
+
+use screen::Screen;
+use studio::Studio;
+
+/// Brings the screen up to date. Call it for every frame.
+pub fn frame(studio: &RefCell<Studio>, screen: &Screen) {
+    let mut now = studio.borrow_mut();
+    let changes = now.catch_up();
+    if changes.browse != 0 {
+        screen.move_selection(changes.browse);
+    }
+    for deck in changes.load {
+        if let Some(row) = screen.selected() {
+            now.load(deck, row);
+        }
+    }
+    if let Some(rows) = changes.rows {
+        screen.set_rows(rows);
+    }
+    if let Some(mixes) = changes.mixes {
+        screen.set_mixes(mixes);
+    }
+    for (mix, blends) in changes.notes {
+        screen.set_notes(mix, blends);
+    }
+    for (deck, track) in changes.tracks {
+        screen.set_track(deck, track);
+    }
+    let (decks, mixer) = now.views();
+    let status = now.status();
+    // The screen may ask for something as it changes.
+    drop(now);
+    screen.update(&decks, &mixer, &status);
+}

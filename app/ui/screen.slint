@@ -1,5 +1,5 @@
 import {
-    DeckControls, DeckNow, Hands, Line, MixLine, MixerControls, Move, Pad, Part, ReplayNow, Shared, Theme, Tile, TrackText,
+    DeckControls, DeckNow, Hands, Line, MixLine, MixerControls, Move, NoteLine, Pad, Part, ReplayNow, Shared, Theme, Tile, TrackText,
 } from "theme.slint";
 import { Chevron, Label, Lamp, Pill, Press, Well } from "parts.slint";
 import { Outputs } from "outputs.slint";
@@ -56,6 +56,11 @@ export component DecksWindow inherits Window {
     in property <int> line-count;
     in property <[MixLine]> mixes;
     in property <int> mix-count;
+    // The notes about one of them, its title, and whether they are on their way.
+    in property <[NoteLine]> notes;
+    in property <int> note-count;
+    in property <string> noted;
+    in property <bool> measuring;
     in property <ReplayNow> replay;
     in property <string> busy;
     in property <string> summary;
@@ -72,6 +77,8 @@ export component DecksWindow inherits Window {
 
     public function leave-search() { if (library.typing) { keys.focus(); } }
     public function move-selection(by: int) { library.move-selection(by); }
+    public function open-notes(mix: int) { library.open-notes(mix); }
+    public function close-notes() { library.close-notes(); }
     public function list-to-top() { library.to-top(); }
 
     property <float> scale: clamp(min(root.width / 1440px, root.height / 900px), 0.82, 1.4);
@@ -98,6 +105,10 @@ export component DecksWindow inherits Window {
         key-pressed(e) => {
             if (e.text == Key.Escape && choices.open) {
                 choices.open = false;
+                return accept;
+            }
+            if (e.text == Key.Escape && library.notes-open) {
+                library.close-notes();
                 return accept;
             }
             if (e.text == " " && !library.typing) {
@@ -340,6 +351,10 @@ export component DecksWindow inherits Window {
             line-count: root.line-count;
             mixes: root.mixes;
             mix-count: root.mix-count;
+            notes: root.notes;
+            note-count: root.note-count;
+            noted: root.noted;
+            measuring: root.measuring;
             done-typing => { keys.focus(); }
             summary: root.summary;
             notice: root.notice;

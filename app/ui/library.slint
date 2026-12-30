@@ -1,5 +1,5 @@
 import { ListView } from "std-widgets.slint";
-import { Hands, Line, MixLine, Theme } from "theme.slint";
+import { Hands, Line, MixLine, NoteLine, Theme } from "theme.slint";
 import { Choices, FocusRing, Key3D, Label, Pill, Press, Well } from "parts.slint";
 
 component LoadButton inherits Press {
@@ -232,6 +232,7 @@ component MixTable inherits Table {
     // The mix that another is about to be joined to.
     out property <int> joining: -1;
     callback done-typing();
+    callback noted(row: int);
     label: "Mixes";
     // The rows may have moved.
     changed count => { root.joining = -1; }
@@ -245,7 +246,10 @@ component MixTable inherits Table {
     property <length> replay-x: root.width - root.side - root.replay-width;
     property <length> join-width: Theme.px(78);
     property <length> join-x: root.replay-x - Theme.px(8) - root.join-width;
-    property <length> length-x: root.join-x - root.gap - root.length-width;
+    property <length> notes-width: Theme.px(74);
+    // Without a second mix there is no Join.
+    property <length> notes-x: (root.count > 1 ? root.join-x : root.replay-x) - Theme.px(8) - root.notes-width;
+    property <length> length-x: root.notes-x - root.gap - root.length-width;
     property <length> when-x: root.length-x - root.gap - root.when-width;
     property <length> title-width: floor((root.when-x - root.side - 2 * root.gap) * 0.4 / 1px) * 1px;
     property <length> tracks-x: root.side + root.title-width + root.gap;
@@ -351,6 +355,14 @@ component MixTable inherits Table {
             Label { x: root.tracks-x; width: root.tracks-width; height: parent.height; text: mix.tracks; color: Theme.soft; }
             Label { x: root.when-x; width: root.when-width; height: parent.height; text: mix.when; color: Theme.soft; }
             Label { x: root.length-x; width: root.length-width; height: parent.height; text: mix.length; horizontal-alignment: right; }
+            Pill {
+                x: root.notes-x + root.notes-width - self.width;
+                width: min(self.preferred-width, root.notes-width);
+                height: Theme.px(26);
+                text: "Notes";
+                label: "Notes on " + mix.title;
+                clicked => { root.chosen = i; root.noted(i); }
+            }
             if root.count > 1: Pill {
                 x: root.join-x + root.join-width - self.width;
                 width: min(self.preferred-width, root.join-width);
@@ -395,11 +407,94 @@ component MixTable inherits Table {
     }
 }
 
+// What was measured in a mix, blend by blend.
+component NoteTable inherits Table {
+    in property <[NoteLine]> notes;
+    in property <bool> measuring;
+    label: "Notes";
+    list-height: list.height;
+    entered(i) => { Hands.replay-note(i); }
+
+    property <length> at-width: Theme.px(52);
+    property <length> replay-width: Theme.px(84);
+    property <length> replay-x: root.width - root.side - root.replay-width;
+    property <length> what-x: root.side + root.at-width + root.gap;
+    property <length> what-width: floor((root.replay-x - root.what-x - 2 * root.gap) * 0.54 / 1px) * 1px;
+    property <length> hint-x: root.what-x + root.what-width + root.gap;
+    property <length> hint-width: root.replay-x - root.gap - root.hint-x;
+
+    Rectangle {
+        y: 0;
+        height: root.head-height;
+        Heading { x: root.side; width: root.at-width; height: parent.height; text: "Time"; horizontal-alignment: right; }
+        Heading { x: root.what-x; height: parent.height; text: "What happened"; }
+        Heading { x: root.hint-x; height: parent.height; text: "What to try"; }
+    }
+    list := ListView {
+        y: root.head-height;
+        height: parent.height - self.y;
+        content-y <=> root.list-y;
+        vertical-scrollbar-policy: always-off;
+        horizontal-scrollbar-policy: always-off;
+        mouse-drag-pan-enabled: false;
+        for note[i] in root.notes: Rectangle {
+            height: root.row-height;
+            accessible-role: list-item;
+            accessible-label: note.at + ", " + note.what + (note.hint != "" ? ". " + note.hint : "");
+            accessible-item-selected: i == root.chosen;
+            accessible-action-default => { Hands.replay-note(i); }
+            if note.heading: Rectangle { background: #141818; }
+            RowBack {
+                chosen: i == root.chosen;
+                side: root.side;
+                mouse-cursor: pointer;
+                clicked => { root.chosen = i; Hands.replay-note(i); }
+            }
+            Label { x: root.side; width: root.at-width; height: parent.height; text: note.at; horizontal-alignment: right; color: Theme.soft; }
+            Label {
+                x: root.what-x; width: root.what-width; height: parent.height;
+                text: note.what;
+                font-weight: note.heading ? 600 : 400;
+                color: note.heading || note.hint != "" ? Theme.ink : Theme.soft;
+            }
+            Label { x: root.hint-x; width: root.hint-width; height: parent.height; text: note.hint; color: Theme.soft; }
+            Pill {
+                x: root.replay-x + root.replay-width - self.width;
+                width: min(self.preferred-width, root.replay-width);
+                height: Theme.px(26);
+                text: "Replay";
+                label: "Replay from " + note.at + ", " + note.what;
+                clicked => { root.chosen = i; Hands.replay-note(i); }
+            }
+        }
+    }
+    if root.count * root.row-height > list.height: Scrollbar {
+        x: parent.width - self.width;
+        y: root.head-height;
+        height: parent.height - self.y;
+        all: root.count * root.row-height;
+        page: list.height;
+        at: -root.list-y;
+        moved(at) => { root.list-y = -at; }
+    }
+    if root.count == 0: Empty {
+        y: root.head-height;
+        height: parent.height - self.y;
+        title: root.measuring ? "Listening to the mix" : "No blends in this mix";
+        help: root.measuring ? "A long mix takes a minute or two. You can keep mixing meanwhile." : "Notes are about the parts where both decks are heard.";
+    }
+}
+
 export component Library inherits Rectangle {
     in property <[Line]> lines;
     in property <int> line-count;
     in property <[MixLine]> mixes;
     in property <int> mix-count;
+    in property <[NoteLine]> notes;
+    in property <int> note-count;
+    in property <string> noted;
+    in property <bool> measuring;
+    out property <bool> notes-open;
     in property <string> summary;
     // Something the DJ has to know, such as why a track didn't load.
     in property <string> notice;
@@ -413,10 +508,25 @@ export component Library inherits Rectangle {
 
     property <length> bar-height: Theme.px(34);
 
+    public function open-notes(mix: int) {
+        mix-table.stop-joining();
+        note-table.chosen = -1;
+        note-table.list-y = 0;
+        root.notes-open = true;
+        Hands.open-notes(mix);
+    }
+    public function close-notes() {
+        if (root.notes-open) {
+            root.notes-open = false;
+            Hands.close-notes();
+        }
+    }
     public function to-top() { track-table.list-y = 0; track-table.chosen = -1; }
     public function move-selection(by: int) {
         if (root.tab == 0) {
             track-table.choose(track-table.chosen < 0 ? 0 : track-table.chosen + by);
+        } else if (root.notes-open) {
+            note-table.choose(note-table.chosen < 0 ? 0 : note-table.chosen + by);
         } else {
             mix-table.choose(mix-table.chosen < 0 ? 0 : mix-table.chosen + by);
         }
@@ -433,7 +543,7 @@ export component Library inherits Rectangle {
             even: true;
             current: root.tab;
             says: "Show";
-            picked(i) => { root.tab = i; mix-table.stop-joining(); Hands.tab-changed(); }
+            picked(i) => { root.tab = i; root.close-notes(); mix-table.stop-joining(); Hands.tab-changed(); }
         }
         field := Well {
             x: tabs.width + Theme.px(10);
@@ -503,11 +613,11 @@ export component Library inherits Rectangle {
         }
         Label {
             x: (root.tab == 0 ? field.x + field.width : tabs.width) + Theme.px(16);
-            width: add.x - self.x - Theme.px(16);
+            width: (root.notes-open ? back.x : add.x) - self.x - Theme.px(16);
             height: parent.height;
             property <bool> joining: root.tab == 1 && mix-table.joining >= 0;
-            text: self.joining ? "Now add the mix that comes next. It has to start with the track this one ends with." : root.notice != "" ? root.notice : root.summary;
-            color: self.joining ? Theme.ink : root.notice != "" ? Theme.coral : Theme.soft;
+            text: self.joining ? "Now add the mix that comes next. It has to start with the track this one ends with." : root.notice != "" ? root.notice : root.notes-open ? "Notes on " + root.noted : root.summary;
+            color: self.joining || (root.notes-open && root.notice == "") ? Theme.ink : root.notice != "" ? Theme.coral : Theme.soft;
         }
         add := Pill {
             x: parent.width - self.width;
@@ -519,6 +629,17 @@ export component Library inherits Rectangle {
             text: "Add folder";
             label: "Add a folder of music";
             clicked => { Hands.add-folder(); }
+        }
+        back := Pill {
+            x: parent.width - self.width;
+            width: self.preferred-width;
+            height: parent.height;
+            side: Theme.px(16);
+            visible: root.notes-open;
+            enabled: self.visible;
+            text: "Back to mixes";
+            label: "Back to mixes";
+            clicked => { root.close-notes(); }
         }
     }
 
@@ -533,11 +654,20 @@ export component Library inherits Rectangle {
         two-busy: root.two-busy;
     }
     mix-table := MixTable {
-        visible: root.tab == 1;
+        visible: root.tab == 1 && !root.notes-open;
         y: root.bar-height + Theme.px(8);
         height: root.height - self.y;
         mixes: root.mixes;
         count: root.mix-count;
         done-typing => { root.done-typing(); }
+        noted(i) => { root.open-notes(i); }
+    }
+    note-table := NoteTable {
+        visible: root.notes-open;
+        y: root.bar-height + Theme.px(8);
+        height: root.height - self.y;
+        notes: root.notes;
+        count: root.note-count;
+        measuring: root.measuring;
     }
 }

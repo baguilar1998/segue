@@ -1,6 +1,7 @@
 //! Joins the decks, the library, the sound card, the controller and the saved
 //! mixes. It knows nothing of the window, so it can be tested without one.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -9,6 +10,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use segue_booth::Booth;
+use segue_coach::Blend;
 use segue_controllers::{Connection, Event};
 use segue_library::{Column, Entry, Library, Sort};
 use segue_mixes::{Saved, Shelf};
@@ -63,6 +65,8 @@ enum News {
     Fetched,
     /// Joining two mixes has finished.
     Joined,
+    /// Measuring this mix has finished, or failed.
+    Measured(u64, Option<Arc<Vec<Blend>>>),
 }
 
 /// What changed since the last look, for the screen.
@@ -70,6 +74,9 @@ enum News {
 pub struct Changes {
     pub rows: Option<Vec<Row>>,
     pub mixes: Option<Vec<MixRow>>,
+    /// Mixes that were measured, by their [`MixRow::id`], and the blends in
+    /// each. `None` if it couldn't be done.
+    pub notes: Vec<(u64, Option<Arc<Vec<Blend>>>)>,
     /// Decks whose track changed, counting from 1.
     pub tracks: Vec<(u8, Option<Arc<TrackInfo>>)>,
     /// Steps the browse knob was turned.
@@ -95,6 +102,7 @@ pub struct Studio {
     fetch: Option<Sender<Fetch>>,
     look: Option<Sender<PathBuf>>,
     join: Option<Sender<Join>>,
+    measure: Option<Sender<Saved>>,
     threads: Vec<JoinHandle<()>>,
     closing: Arc<AtomicBool>,
     news: Receiver<News>,
@@ -110,6 +118,7 @@ pub struct Studio {
     scanning: Option<String>,
     fetching: usize,
     joining: usize,
+    measuring: usize,
     /// Counts replays asked for and stopped, so that one that took a while to
     /// get ready isn't started after the DJ gave up on it.
     turn: Arc<AtomicU64>,
@@ -147,7 +156,16 @@ impl Studio {
             tell: tell.clone(),
             closing: closing.clone(),
         };
+        let (measure, played) = mpsc::channel();
+        let coach = Coach {
+            booth: booth.clone(),
+            library: library.clone(),
+            tell: tell.clone(),
+            closing: closing.clone(),
+            known: BTreeMap::new(),
+        };
         let threads = vec![
+            thread("coach", move || coach.run(&played))?,
             thread("joiner", move || joiner.run(&joins))?,
             thread("tracks", move || fetcher.run(&jobs))?,
             thread("library", move || looker.run(&folders))?,
@@ -162,6 +180,7 @@ impl Studio {
             fetch: Some(fetch),
             look: Some(look),
             join: Some(join),
+            measure: Some(measure),
             threads,
             closing,
             news,
@@ -180,6 +199,7 @@ impl Studio {
             scanning: None,
             fetching: 0,
             joining: 0,
+            measuring: 0,
             turn,
         };
         if hardware {
@@ -258,6 +278,10 @@ impl Studio {
                 self.join(first, second);
                 Ok(())
             }
+            Request::Notes { mix } => {
+                self.measure(mix);
+                Ok(())
+            }
         };
         if let Err(problem) = result {
             self.say(problem);
@@ -304,6 +328,15 @@ impl Studio {
         }
     }
 
+    fn measure(&mut self, mix: usize) {
+        let (Some(saved), Some(measure)) = (self.mixes.get(mix), &self.measure) else {
+            return;
+        };
+        if measure.send(saved.clone()).is_ok() {
+            self.measuring += 1;
+        }
+    }
+
     fn rename(&mut self, mix: usize, title: &str) -> Result<(), String> {
         let (Some(saved), title) = (self.mixes.get_mut(mix), title.trim()) else {
             return Ok(());
@@ -344,6 +377,10 @@ impl Studio {
                 News::Joined => {
                     self.joining = self.joining.saturating_sub(1);
                     self.mixes_changed = true;
+                }
+                News::Measured(mix, blends) => {
+                    self.measuring = self.measuring.saturating_sub(1);
+                    changes.notes.push((mix, blends));
                 }
             }
         }
@@ -447,9 +484,10 @@ impl Studio {
                 .or(output.problem),
             recording: self.booth().recording(),
             scanning: self.scanning.clone(),
-            busy: match (self.fetching, self.joining) {
-                (0, 0) => None,
-                (0, _) => Some("Joining the mixes".into()),
+            busy: match (self.fetching, self.joining, self.measuring) {
+                (0, 0, 0) => None,
+                (0, 0, _) => Some("Measuring the mix".into()),
+                (0, _, _) => Some("Joining the mixes".into()),
                 _ => Some("Getting it ready".into()),
             },
             replay: replaying.map(|(saved, at)| Replaying {
@@ -471,6 +509,7 @@ impl Drop for Studio {
         self.fetch = None;
         self.look = None;
         self.join = None;
+        self.measure = None;
         for thread in self.threads.drain(..) {
             _ = thread.join();
         }
@@ -590,6 +629,43 @@ impl Joiner {
             }
             _ = self.tell.send(News::Joined);
         }
+    }
+}
+
+/// Measures the blends in mixes, on a thread of its own too.
+struct Coach {
+    booth: Arc<Booth>,
+    library: Arc<Library>,
+    tell: Sender<News>,
+    closing: Arc<AtomicBool>,
+    /// What was measured since Segue opened. A saved mix never changes.
+    known: BTreeMap<u64, Arc<Vec<Blend>>>,
+}
+
+impl Coach {
+    fn run(mut self, jobs: &Receiver<Saved>) {
+        while let Ok(saved) = jobs.recv() {
+            let blends = match self.known.get(&saved.id) {
+                Some(blends) => Ok(blends.clone()),
+                None => self.measure(&saved),
+            };
+            let blends = match blends {
+                Ok(blends) => Some(self.known.entry(saved.id).or_insert(blends).clone()),
+                Err(problem) => {
+                    _ = self.tell.send(News::Problem(problem));
+                    None
+                }
+            };
+            _ = self.tell.send(News::Measured(saved.id, blends));
+        }
+    }
+
+    fn measure(&self, saved: &Saved) -> Result<Arc<Vec<Blend>>, String> {
+        let tracks = tracks_of(&self.booth, &self.library, &[saved])?;
+        let shelf = self.booth.shelf();
+        let mix = shelf.load(saved).map_err(|e| e.to_string())?;
+        let end = saved.end.unwrap_or(saved.start);
+        segue_coach::listen(&mix, saved.start, end, &tracks, &self.closing).map(Arc::new)
     }
 }
 

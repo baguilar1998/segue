@@ -368,6 +368,13 @@ A language model reading a log can't hear your mix, and will invent confident fe
 
 These limits are starting points. Tune them on rated mixes, and make them adjustable: a clash can be deliberate.
 
+**Built so far.** `crates/coach` measures the beats, basslines, phrases, volume, tempo and keys, and writes a note only when it is sure. That made some limits wider than in the table:
+
+- **Beats:** a note from 20 ms apart for 2 seconds. Found beats can be some milliseconds out, so it also checks that both tracks have a hit where their beats should be, and says nothing if not.
+- **Basslines:** a note from 2 seconds. Sections are only known to the nearest bar, and a deep kick can pass for bass.
+- **Loudness:** a note on drops of 4 dB that the faders made, and on tracks 3 dB apart where the same things play in both.
+- **Keys:** a note only if both melodies play for 8 seconds. Vocals can't be told from melody yet.
+
 ### "Can these two tracks be mixed?"
 
 No pair is truly impossible, since a hard cut always works. The app answers a narrower question: can they *blend*, using these files?
