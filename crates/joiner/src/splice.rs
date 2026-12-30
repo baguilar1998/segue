@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use segue_mixlog::{Action, Control, Mix, Move, Value};
 use segue_player::{DeckView, Hands, Live, MixerView, Monitor, Recorded, Replay, Tracks, STEP};
 
-use crate::trace::{heard, Plan, Point, Trace};
+use crate::trace::{Plan, Point, Trace};
 use crate::{Joined, Take};
 
 const FRAMES: u64 = STEP as u64;
@@ -441,9 +441,9 @@ fn check(dj: &Robot, p: &Point, swap: bool) -> Result<(), String> {
     let now = dj.monitor.mixer();
     for (d, want) in want.iter().enumerate() {
         let is = dj.deck(d);
-        let hears = heard(d, want, &mixer);
+        let hears = mixer.hears(d, want);
         let off = (is.seconds - want.seconds).abs();
-        if hears != heard(d, &is, &now) || (hears && off > OFF) {
+        if hears != now.hears(d, &is) || (hears && off > OFF) {
             return Err("The second mix wouldn't sound the way you played it".into());
         }
     }

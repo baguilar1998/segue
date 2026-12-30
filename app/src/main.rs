@@ -41,32 +41,7 @@ fn run() -> Result<(), String> {
 
     let show = screen.clone();
     let theirs = studio.clone();
-    screen.on_frame(move || {
-        let mut studio = theirs.borrow_mut();
-        let changes = studio.catch_up();
-        if changes.browse != 0 {
-            show.move_selection(changes.browse);
-        }
-        for deck in changes.load {
-            if let Some(row) = show.selected() {
-                studio.load(deck, row);
-            }
-        }
-        if let Some(rows) = changes.rows {
-            show.set_rows(rows);
-        }
-        if let Some(mixes) = changes.mixes {
-            show.set_mixes(mixes);
-        }
-        for (deck, track) in changes.tracks {
-            show.set_track(deck, track);
-        }
-        let (decks, mixer) = studio.views();
-        let status = studio.status();
-        // The screen may ask for something as it changes.
-        drop(studio);
-        show.update(&decks, &mixer, &status);
-    });
+    screen.on_frame(move || segue::frame(&theirs, &show));
     screen.run().map_err(|e| e.to_string())
 }
 

@@ -23,6 +23,7 @@ pub mod proof;
 mod refusal;
 mod replay;
 mod tracks;
+mod walk;
 pub mod wav;
 
 pub use live::{record, Hands, Live, OnDeck, Recorded};
@@ -31,6 +32,7 @@ pub use player::{Difference, Player, State, Stepper};
 pub use refusal::Refusal;
 pub use replay::{Replay, ReplayError};
 pub use tracks::{fingerprint, hot_cue, Tracks};
+pub use walk::{Moment, Walk};
 
 /// Frames per engine step: 1.3 ms at 48 kHz.
 pub const STEP: usize = 64;

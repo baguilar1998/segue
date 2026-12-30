@@ -105,6 +105,26 @@ pub struct MixerView {
     pub level: f64,
 }
 
+/// Faders below this can't be heard.
+const SILENT: f64 = 0.03;
+
+impl MixerView {
+    /// How far the crossfader is from a deck's side, counting decks from 0: 1
+    /// is all the way over to the other deck.
+    pub fn away(&self, deck: usize) -> f64 {
+        if deck == 0 {
+            self.crossfader
+        } else {
+            1.0 - self.crossfader
+        }
+    }
+
+    /// Whether a deck can be heard, counting from 0.
+    pub fn hears(&self, deck: usize, view: &DeckView) -> bool {
+        view.playing && view.volume > SILENT && self.away(deck) < 1.0 - SILENT
+    }
+}
+
 fn get(c: &Option<ControlHandle>) -> f64 {
     c.as_ref().map_or(0.0, ControlHandle::get)
 }

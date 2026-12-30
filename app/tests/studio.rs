@@ -1,11 +1,13 @@
 //! The whole app but its window, with generated music.
 
+use std::cell::RefCell;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use segue::screen::{Request, Row};
+use segue::screen::{Request, Row, Screen};
 use segue::studio::{Changes, Studio, SAMPLE_RATE};
 use segue_library::Section;
 use segue_mixlog::{Action, Control};
@@ -289,6 +291,81 @@ fn two_saved_mixes_become_one() {
     let loud = |s: &[f32]| (s.iter().map(|v| v * v).sum::<f32>() / s.len() as f32).sqrt();
     let (now, then) = (loud(&again), loud(&last[..again.len()]));
     assert!((now - then).abs() < 0.1 * then, "{now} {then}");
+}
+
+#[test]
+fn a_recorded_mix_gets_notes_on_the_screen() {
+    let folder = Folder::new();
+    for (name, note) in [("Alpha", 55.0), ("Bravo", 65.4)] {
+        wav(&folder.music().join(format!("{name}.wav")), 124.0, note);
+    }
+    let mut desk = Desk::open(&folder);
+    desk.studio.add_folder(folder.music());
+    desk.until("analysed", |d| {
+        d.rows.len() == 2 && d.rows.iter().all(|r| r.bpm.is_some())
+    });
+    desk.until("quiet", |d| d.studio.status().scanning.is_none());
+    desk.studio.request(Request::Load { deck: 1, row: 0 });
+    desk.studio.request(Request::Load { deck: 2, row: 1 });
+    desk.until("loaded", |d| d.titles.iter().all(Option::is_some));
+
+    // Both from where they have bass, the second 45 ms behind.
+    desk.act(Action::shared(Control::Crossfader, 0.5));
+    desk.act(Action::deck(1, Control::Seek, 36.0));
+    desk.act(Action::deck(2, Control::Seek, 36.0 - 0.045));
+    desk.studio.request(Request::Record(true));
+    for deck in [1, 2] {
+        let play = Action::deck(deck, Control::Play, 1.0);
+        desk.studio.request(Request::Action(play));
+    }
+    desk.hear(8.0);
+    desk.act(Action::deck(1, Control::Play, 0.0));
+    desk.hear(3.0);
+    desk.studio.request(Request::Record(false));
+
+    // From here on it is the app as it runs, but for the window itself.
+    i_slint_backend_testing::init_no_event_loop();
+    let Desk { studio, .. } = desk;
+    let studio = Rc::new(RefCell::new(studio));
+    let screen = Screen::new({
+        let studio = studio.clone();
+        move |request| studio.borrow_mut().request(request)
+    })
+    .unwrap();
+    screen.show_mixes();
+    segue::frame(&studio, &screen);
+    screen.open_notes(0);
+    let busy = studio.borrow_mut().status().busy;
+    assert_eq!(busy.as_deref(), Some("Measuring the mix"));
+    let started = Instant::now();
+    while screen.notes().is_empty() {
+        let message = studio.borrow_mut().status().message;
+        assert!(started.elapsed() < Duration::from_secs(30), "{message:?}");
+        std::thread::sleep(Duration::from_millis(5));
+        segue::frame(&studio, &screen);
+    }
+    let notes = screen.notes();
+    assert_eq!(notes.len(), 3, "{notes:?}");
+    assert!(notes[0].contains("Alpha into Bravo"), "{notes:?}");
+    let has = |words: &str| notes.iter().any(|n| n.contains(words));
+    assert!(has("Both basslines played together for 8 s"), "{notes:?}");
+    // The analysis may put the beats a little off.
+    let behind = |ms: u32| {
+        has(&format!(
+            "The new track ran {ms} ms behind the old one for 8 s"
+        ))
+    };
+    assert!((40..=50).any(behind), "{notes:?}");
+
+    // A click on the last one replays the mix from there.
+    screen.replay_note(2);
+    let started = Instant::now();
+    while studio.borrow().booth().replaying().is_none() {
+        assert!(started.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(5));
+        segue::frame(&studio, &screen);
+    }
+    assert_eq!(studio.borrow_mut().status().message, None);
 }
 
 #[test]

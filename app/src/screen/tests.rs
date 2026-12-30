@@ -379,6 +379,93 @@ fn a_mix_is_joined_to_the_one_picked_before_it() {
 }
 
 #[test]
+fn notes_replay_the_mix_from_just_before() {
+    let (screen, asked) = screen();
+    screen.set_mixes(mixes());
+    screen.show_mixes();
+    show(&screen, &deck(), &Status::default());
+    // Two mixes have the same title, so by its place.
+    screen.open_notes(1);
+    assert_eq!(asked.take(), [Request::Notes { mix: 1 }]);
+    show(&screen, &deck(), &Status::default());
+    assert!(screen.0.ui.get_measuring());
+
+    let note = segue_coach::Note {
+        about: segue_coach::About::Bass,
+        at: 75.0,
+        what: "Both basslines played together for 16 s".into(),
+        hint: "Swap them".into(),
+    };
+    let blend = |notes| Blend {
+        from: "Night Bus".into(),
+        to: "Glass Floor".into(),
+        start: 2.0,
+        end: 90.0,
+        facts: segue_coach::Facts {
+            bass: Some(segue_coach::Bass::default()),
+            ..segue_coach::Facts::default()
+        },
+        notes,
+    };
+    let blends = Arc::new(vec![blend(vec![note]), blend(Vec::new())]);
+    // The notes on another mix, asked for before.
+    screen.set_notes(7, Some(blends.clone()));
+    assert_eq!(screen.0.notes.row_count(), 0);
+    screen.set_notes(9, Some(blends));
+    show(&screen, &deck(), &Status::default());
+    let lines: Vec<_> = screen
+        .0
+        .notes
+        .iter()
+        .map(|l| (l.at, l.what, l.hint))
+        .collect();
+    let line = |at: &str, what: &str, hint: &str| (at.into(), what.into(), hint.into());
+    assert_eq!(
+        lines,
+        [
+            line(
+                "0:02",
+                "Night Bus into Glass Floor",
+                "88 s long, beats, start and volume not measured"
+            ),
+            line(
+                "1:15",
+                "Both basslines played together for 16 s",
+                "Swap them"
+            ),
+            line(
+                "0:02",
+                "Night Bus into Glass Floor",
+                "88 s long, beats, start and volume not measured"
+            ),
+            line("0:02", "Nothing stood out in the basslines", ""),
+        ]
+    );
+    // The list has changed since, and the mix is now the first.
+    screen.set_mixes(mixes()[1..].to_vec());
+    show(&screen, &deck(), &Status::default());
+    click(
+        &screen,
+        "Replay from 1:15, Both basslines played together for 16 s",
+    );
+    assert_eq!(asked.take(), [Request::Replay { mix: 0, from: 71.0 }]);
+    // Not from before the start.
+    find(&screen, "0:02, Nothing stood out in the basslines").invoke_accessible_default_action();
+    assert_eq!(asked.take(), [Request::Replay { mix: 0, from: 0.0 }]);
+
+    click(&screen, "Back to mixes");
+    screen.set_mixes(mixes());
+    show(&screen, &deck(), &Status::default());
+    click(&screen, "Notes on Warm-up");
+    assert_eq!(asked.take(), [Request::Notes { mix: 0 }]);
+    // It couldn't be measured, so there is nothing to look at.
+    screen.set_notes(7, None);
+    show(&screen, &deck(), &Status::default());
+    click(&screen, "Replay Warm-up");
+    assert_eq!(asked.take(), [Request::Replay { mix: 0, from: 0.0 }]);
+}
+
+#[test]
 fn the_sound_output_is_chosen_from_a_list() {
     let (screen, asked) = screen();
     let status = Status {

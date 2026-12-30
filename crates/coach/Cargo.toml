@@ -1,0 +1,13 @@
+[package]
+name = "segue-coach"
+description = "Measures the blends in a saved mix and puts what it finds into words"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+opendj-engine.workspace = true
+segue-library.workspace = true
+segue-mixlog.workspace = true
+segue-player.workspace = true

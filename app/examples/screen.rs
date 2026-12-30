@@ -6,7 +6,7 @@
 //! `--shot out.png` saves a picture instead, from a window that is never seen.
 //! `--size 1440x900`, `--scale 2` and `--state playing|empty|long|problem|
 //! found|sweep|mixes|no-mixes|replay|skip|busy|
-//! start|swap|drift`
+//! start|swap|drift|notes|measuring|no-blends|failed|note-replay`
 //! say of what, `--browse 40` which row to choose and `--click 300,200` where to
 //! click first. `--cost` measures how long frames take.
 
@@ -17,6 +17,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use segue::screen::{MixRow, Replaying, Request, Row, Screen, Status, TrackInfo};
+use segue_coach::{About, Bass, Beats, Blend, Facts, Note, Start, Volume};
 use segue_library::Section;
 use segue_mixlog::{Action, Control, Value};
 use segue_player::{DeckView, MixerView};
@@ -88,6 +89,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     screen.set_mixes(engine.borrow().mixes.clone());
     if let "mixes" | "no-mixes" | "replay" | "skip" | "busy" = args.state.as_str() {
         screen.show_mixes();
+    }
+    if let "notes" | "measuring" | "no-blends" | "failed" | "note-replay" = args.state.as_str() {
+        screen.open_notes(0);
+        let id = engine.borrow().mixes[0].id;
+        match args.state.as_str() {
+            "measuring" => {}
+            "no-blends" => screen.set_notes(id, Some(Arc::default())),
+            "failed" => screen.set_notes(id, None),
+            _ => screen.set_notes(id, Some(Arc::new(blends()))),
+        }
     }
 
     if hidden {
@@ -419,7 +430,8 @@ impl Engine {
                 engine.status.recording = None;
                 engine.status.busy = Some("Getting the mix ready".into());
             }
-            "replay" | "skip" => {
+            "measuring" => engine.status.busy = Some("Measuring the mix".into()),
+            "replay" | "skip" | "note-replay" => {
                 engine.status.recording = None;
                 engine.status.replay = Some(Replaying {
                     id: 1,
@@ -544,6 +556,9 @@ impl Engine {
                 self.mixes.insert(0, joined);
                 screen.set_mixes(self.mixes.clone());
             }
+            Request::Notes { mix } => {
+                screen.set_notes(self.mixes[mix].id, Some(Arc::new(blends())));
+            }
             Request::Record(on) => self.status.recording = on.then_some(Duration::ZERO),
         }
     }
@@ -624,6 +639,77 @@ impl Engine {
             _ => {}
         }
     }
+}
+
+/// Three blends: one with the longest notes there are, one with nothing to
+/// say and one that is hard to measure.
+fn blends() -> Vec<Blend> {
+    let note = |about, at, what: &str, hint: &str| Note {
+        about,
+        at,
+        what: what.into(),
+        hint: hint.into(),
+    };
+    let known = Facts {
+        beats: Some(Beats::default()),
+        bass: Some(Bass::default()),
+        start: Some(Start::default()),
+        volume: Some(Volume::default()),
+        ..Facts::default()
+    };
+    let blend = |from: &str, to: &str, start, end, notes| Blend {
+        from: from.into(),
+        to: to.into(),
+        start,
+        end,
+        facts: known.clone(),
+        notes,
+    };
+    let mut unsure = blend(
+        "Paper Moon (Extended Sunrise Mix, 2024 Remaster)",
+        "The Long Way Round to the Harbour (The Midnight Orchestra Remix)",
+        1130.0,
+        1161.0,
+        Vec::new(),
+    );
+    unsure.facts.beats = None;
+    unsure.facts.start = None;
+    vec![
+        blend(
+            "Night Bus",
+            "Glass Floor",
+            312.0,
+            374.0,
+            vec![
+                note(
+                    About::Start,
+                    312.0,
+                    "The new track started 3 bars after a phrase began",
+                    "Start it 3 bars earlier, as the phrase begins",
+                ),
+                note(
+                    About::Beats,
+                    318.0,
+                    "The beats slid from 104 to 238 ms apart, at 127.6 and 128.4 BPM",
+                    "Match the tempos, or press Sync, before the fader goes up",
+                ),
+                note(
+                    About::Bass,
+                    331.0,
+                    "Both basslines played together for 26 s",
+                    "Keep one low knob down until you swap them",
+                ),
+                note(
+                    About::Keys,
+                    338.0,
+                    "Both melodies played for 124 s in distant keys, 10A and 12B",
+                    "Blend where one of them has only drums",
+                ),
+            ],
+        ),
+        blend("Glass Floor", "Paper Moon", 698.0, 745.0, Vec::new()),
+        unsure,
+    ]
 }
 
 /// A track with an intro, drops and breaks, drawn from sums.

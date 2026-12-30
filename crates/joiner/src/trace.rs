@@ -1,16 +1,14 @@
 //! Plays a mix through and works out where it can be joined.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use segue_player::{DeckView, MixerView, OnDeck, Replay, Tracks, STEP};
+use segue_player::{DeckView, MixerView, Moment, OnDeck, Tracks, Walk, STEP};
 
 use crate::Take;
 
 /// Engine steps between the points kept: about a tenth of a second.
 const APART: u64 = 64;
-/// Faders below this can't be heard.
-const SILENT: f64 = 0.03;
 /// A track that moves this much more or less than it should has jumped.
 const JUMP: f64 = 0.01;
 /// The most the tempo is eased, as a share of it, in each bar.
@@ -49,38 +47,21 @@ pub(crate) struct Plan {
     pub enter: usize,
 }
 
-/// Whether a deck can be heard.
-pub(crate) fn heard(deck: usize, view: &DeckView, mixer: &MixerView) -> bool {
-    let away = if deck == 0 {
-        mixer.crossfader
-    } else {
-        1.0 - mixer.crossfader
-    };
-    view.playing && view.volume > SILENT && away < 1.0 - SILENT
-}
-
 pub(crate) fn trace(take: Take, tracks: &Tracks, stop: &AtomicBool) -> Result<Trace, String> {
-    let mut replay = Replay::new(take.mix.clone(), tracks)?;
-    let monitor = replay.player().exact_monitor();
+    let mut walk = Walk::new(take.mix, tracks, take.start, take.end)?;
     let step = STEP as u64;
     let rate = f64::from(take.mix.header.sample_rate);
-    let loads: Vec<_> = replay.loads().collect();
-
-    let mut at = take.start.next_multiple_of(step);
-    while replay.position() < at {
-        if stop.load(Ordering::Relaxed) {
-            return Err("Stopped".into());
-        }
-        let next = at.min(replay.position() + step * 1000);
-        replay.skip_to(next).map_err(|e| e.to_string())?;
-    }
 
     let mut points = Vec::new();
     let mut last: Option<[DeckView; 2]> = None;
     let (mut broken, mut audible) = ([true; 2], [false; 2]);
-    while at <= take.end {
-        let decks = [monitor.deck(1), monitor.deck(2)];
-        let mixer = monitor.mixer();
+    while let Some(Moment {
+        frame,
+        decks,
+        mixer,
+        ..
+    }) = walk.next(stop)?
+    {
         for d in 0..2 {
             let now = &decks[d];
             let moved = last
@@ -88,32 +69,25 @@ pub(crate) fn trace(take: Take, tracks: &Tracks, stop: &AtomicBool) -> Result<Tr
                 .map_or(f64::MAX, |l| now.seconds - l[d].seconds);
             let due = now.speed * step as f64 / rate;
             let steady = (0.4..1.6).contains(&now.speed) && (moved - due).abs() < JUMP;
-            let hears = heard(d, now, &mixer);
+            let hears = mixer.hears(d, now);
             audible[d] |= hears;
             broken[d] |= !hears || !steady || now.looping.is_some() || now.touched;
         }
         last = Some(decks);
-        if (at / step).is_multiple_of(APART) {
-            if stop.load(Ordering::Relaxed) {
-                return Err("Stopped".into());
-            }
-            // Loads made before this frame.
-            let on = [1, 2].map(|deck| loads.iter().rposition(|l| l.0 < at && l.1 == deck));
+        if (frame / step).is_multiple_of(APART) {
             points.push(Point {
-                frame: at,
+                frame,
                 decks: last.clone().unwrap_or_default(),
                 mixer,
-                on,
+                on: [1, 2].map(|deck| walk.on(deck)),
                 broken: std::mem::take(&mut broken),
                 heard: std::mem::take(&mut audible),
             });
         }
-        at += step;
-        replay.skip_to(at).map_err(|e| e.to_string())?;
     }
     Ok(Trace {
         points,
-        loads: loads.into_iter().map(|l| l.2).collect(),
+        loads: walk.loads().iter().map(|l| l.2.clone()).collect(),
     })
 }
 
@@ -215,7 +189,7 @@ impl Trace {
     fn usable(&self, i: usize, deck: usize) -> bool {
         let p = &self.points[i];
         let simple = |d: &DeckView| d.looping.is_none() && !d.touched;
-        heard(deck, &p.decks[deck], &p.mixer)
+        p.mixer.hears(deck, &p.decks[deck])
             && !p.heard[1 - deck]
             && p.decks.iter().all(simple)
             && (0.4..1.6).contains(&p.decks[deck].speed)
@@ -225,12 +199,15 @@ impl Trace {
 /// What a knob does to the sound of the shared track.
 fn knobs(deck: usize, p: &Point) -> [f64; 7] {
     let d = &p.decks[deck];
-    let away = if deck == 0 {
-        p.mixer.crossfader
-    } else {
-        1.0 - p.mixer.crossfader
-    };
-    [d.trim, d.high, d.mid, d.low, d.filter, d.volume, away]
+    [
+        d.trim,
+        d.high,
+        d.mid,
+        d.low,
+        d.filter,
+        d.volume,
+        p.mixer.away(deck),
+    ]
 }
 
 /// Finds the earliest place in the second mix that the first can reach.

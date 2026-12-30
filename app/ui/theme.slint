@@ -133,6 +133,9 @@ export struct Line {
 // A saved mix in the library.
 export struct MixLine { title: string, when: string, tracks: string, length: string }
 
+// Something about a saved mix: a blend's heading, or what was noticed in it.
+export struct NoteLine { heading: bool, at: string, what: string, hint: string }
+
 // The mix that is being replayed.
 export struct ReplayNow { on: bool, title: string, at: string, length: string, played: float }
 
@@ -160,6 +163,10 @@ export global Hands {
     callback take-over();
     callback rename-mix(mix: int, title: string);
     callback join-mixes(first: int, second: int);
+    callback open-notes(mix: int);
+    callback close-notes();
+    // From just before what a line of the notes is about.
+    callback replay-note(line: int);
     // A click on something that only shows a replay.
     callback locked();
     // The library's other tab was opened.

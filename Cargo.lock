@@ -9023,6 +9023,7 @@ dependencies = [
  "png",
  "rfd",
  "segue-booth",
+ "segue-coach",
  "segue-controllers",
  "segue-library",
  "segue-mixes",
@@ -9040,6 +9041,16 @@ dependencies = [
  "opendj-engine",
  "segue-joiner",
  "segue-mixes",
+ "segue-mixlog",
+ "segue-player",
+]
+
+[[package]]
+name = "segue-coach"
+version = "0.0.1"
+dependencies = [
+ "opendj-engine",
+ "segue-library",
  "segue-mixlog",
  "segue-player",
 ]

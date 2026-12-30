@@ -9,6 +9,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use segue_coach::Blend;
 use segue_library::Section;
 use segue_mixlog::{Action, Control};
 use segue_player::{DeckView, MixerView};
@@ -29,8 +30,8 @@ mod ui {
 }
 
 use ui::{
-    DeckControls, DeckNow, DecksWindow, Hands, Line, MixLine, MixerControls, Move, Pad, Part,
-    ReplayNow, Shared, Theme, Tile, TrackText,
+    DeckControls, DeckNow, DecksWindow, Hands, Line, MixLine, MixerControls, Move, NoteLine, Pad,
+    Part, ReplayNow, Shared, Theme, Tile, TrackText,
 };
 
 /// Beat effects: the log's names and what the screen calls them.
@@ -70,6 +71,8 @@ const FRAME: Duration = Duration::from_millis(8);
 /// How long a skip in a replay may take to show up.
 const SETTLE: Duration = Duration::from_millis(400);
 const NOTICE: Duration = Duration::from_secs(5);
+/// A replay from a note starts this many seconds before it.
+const LEAD: f64 = 4.0;
 
 /// Something the DJ asked for on the screen.
 #[derive(Clone, Debug, PartialEq)]
@@ -107,6 +110,11 @@ pub enum Request {
     Join {
         first: usize,
         second: usize,
+    },
+    /// Measure a saved mix, by its place in the last [`Screen::set_mixes`].
+    /// [`Screen::set_notes`] shows the result.
+    Notes {
+        mix: usize,
     },
 }
 
@@ -272,6 +280,10 @@ struct Inner {
     rows: Rc<Rows>,
     mixes: RefCell<Vec<MixRow>>,
     lines: Rc<VecModel<MixLine>>,
+    /// The [`MixRow::id`] of the mix whose notes are open, and where in it
+    /// each line of them starts.
+    noted: RefCell<Option<(u64, Vec<f64>)>>,
+    notes: Rc<VecModel<NoteLine>>,
     /// Where the DJ last sent the replay, shown until it gets there.
     skipping: Cell<Option<(f64, Instant)>>,
     searching: Cell<bool>,
@@ -312,6 +324,8 @@ impl Screen {
             rows: Rc::default(),
             mixes: RefCell::default(),
             lines: Rc::default(),
+            noted: RefCell::default(),
+            notes: Rc::default(),
             skipping: Cell::new(None),
             searching: Cell::new(false),
             notice: Timer::default(),
@@ -329,6 +343,7 @@ impl Screen {
             inner.rows.clone() as Rc<dyn Model<Data = Line>>
         ));
         ui.set_mixes(inner.lines.clone().into());
+        ui.set_notes(inner.notes.clone().into());
         ui.set_effects(names(EFFECTS.iter().map(|(_, name)| *name)));
         ui.set_loop_sizes(names(LOOPS.iter().map(|(_, name)| *name)));
         inner.show_summary();
@@ -390,6 +405,44 @@ impl Screen {
         );
         *inner.mixes.borrow_mut() = mixes;
         inner.show_summary();
+    }
+
+    /// Opens the notes on a saved mix, by its place in the last
+    /// [`Screen::set_mixes`], as its button does. They are asked for.
+    pub fn open_notes(&self, mix: usize) {
+        self.show_mixes();
+        self.0.ui.invoke_open_notes(mix as i32);
+    }
+
+    /// Shows what was measured in a mix, if its notes are still open. `None`
+    /// closes them: something went wrong, which the status says.
+    pub fn set_notes(&self, mix: u64, blends: Option<Arc<Vec<Blend>>>) {
+        let inner = &self.0;
+        let open = inner.noted.borrow().as_ref().is_some_and(|n| n.0 == mix);
+        if !open {
+            return;
+        }
+        let Some(blends) = blends else {
+            inner.ui.invoke_close_notes();
+            return;
+        };
+        let (times, lines): (Vec<_>, Vec<_>) = blends.iter().flat_map(note_lines).unzip();
+        *inner.noted.borrow_mut() = Some((mix, times));
+        inner.ui.set_note_count(lines.len() as i32);
+        inner.notes.set_vec(lines);
+        inner.ui.set_measuring(false);
+    }
+
+    /// The lines of the notes that are open, as a screen reader says them.
+    pub fn notes(&self) -> Vec<String> {
+        let line = |l: NoteLine| format!("{}, {}. {}", l.at, l.what, l.hint);
+        self.0.notes.iter().map(line).collect()
+    }
+
+    /// Replays the mix from a line of its notes, as a click on it does.
+    pub fn replay_note(&self, line: usize) {
+        let hands = self.0.ui.global::<Hands>();
+        hands.invoke_replay_note(line as i32);
     }
 
     /// Opens the list of saved mixes, as its tab does.
@@ -655,6 +708,32 @@ impl Inner {
             first: first as usize,
             second: second as usize,
         }));
+        on!(on_open_notes, |me, mix| {
+            let mix = mix as usize;
+            let row = me.mixes.borrow().get(mix).cloned();
+            if let Some(row) = row {
+                *me.noted.borrow_mut() = Some((row.id, Vec::new()));
+                me.notes.set_vec(Vec::new());
+                me.ui.set_note_count(0);
+                me.ui.set_noted(row.title.into());
+                me.ui.set_measuring(true);
+                me.ask(Request::Notes { mix });
+            }
+        });
+        on!(on_close_notes, |me| *me.noted.borrow_mut() = None);
+        on!(on_replay_note, |me, line| {
+            let place = me.noted.borrow().as_ref().and_then(|(id, times)| {
+                let at = times.get(line as usize)?;
+                // The list may have changed since the notes were opened.
+                let mixes = me.mixes.borrow();
+                Some((mixes.iter().position(|m| m.id == *id)?, *at))
+            });
+            if let Some((mix, at)) = place {
+                let from = (at - LEAD).max(0.0);
+                me.skipping.set(Some((from, Instant::now())));
+                me.ask(Request::Replay { mix, from });
+            }
+        });
         on!(on_locked, |me| me.tell(
             "The mix is playing the decks. Take over to use them yourself."
         ));
@@ -935,6 +1014,67 @@ impl Inner {
             (None, false) => format!("{} {tracks}", clock::count(n)),
         };
         self.ui.set_summary(words.into());
+    }
+}
+
+/// A blend as lines of text, and when in the mix each is about.
+fn note_lines(blend: &Blend) -> Vec<(f64, NoteLine)> {
+    let missed: Vec<&str> = blend
+        .facts
+        .checked()
+        .iter()
+        .filter(|c| !c.1)
+        .map(|c| c.0)
+        .collect();
+    let mut length = format!("{:.0} s long", blend.end - blend.start);
+    if !missed.is_empty() {
+        length = format!("{length}, {} not measured", list(&missed));
+    }
+    let line = |at: f64, what: &str, hint: &str| NoteLine {
+        heading: false,
+        at: clock::minutes(at).into(),
+        what: what.into(),
+        hint: hint.into(),
+    };
+    let heading = NoteLine {
+        heading: true,
+        ..line(
+            blend.start,
+            &format!("{} into {}", blend.from, blend.to),
+            &length,
+        )
+    };
+    let mut lines = vec![(blend.start, heading)];
+    lines.extend(
+        blend
+            .notes
+            .iter()
+            .map(|n| (n.at, line(n.at, &n.what, &n.hint))),
+    );
+    if blend.notes.is_empty() {
+        let found: Vec<&str> = blend
+            .facts
+            .checked()
+            .iter()
+            .filter(|c| c.1)
+            .map(|c| c.0)
+            .collect();
+        let what = if found.is_empty() {
+            "Nothing could be measured here".into()
+        } else {
+            format!("Nothing stood out in the {}", list(&found))
+        };
+        lines.push((blend.start, line(blend.start, &what, "")));
+    }
+    lines
+}
+
+/// Words in a row, such as "beats, basslines and start".
+fn list(words: &[&str]) -> String {
+    match words {
+        [] => String::new(),
+        [one] => (*one).into(),
+        [most @ .., last] => format!("{} and {last}", most.join(", ")),
     }
 }
 
