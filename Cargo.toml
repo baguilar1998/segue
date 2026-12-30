@@ -1,0 +1,35 @@
+[workspace]
+resolver = "2"
+members = ["crates/mixlog", "crates/player"]
+exclude = ["third_party"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2021"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/baguilar1998/segue"
+
+[workspace.dependencies]
+segue-mixlog = { path = "crates/mixlog" }
+blake3 = "1"
+rtrb = "0.4"
+serde = { version = "1", features = ["derive"] }
+# float_roundtrip: a knob value must read back as exactly the number written.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+# openDJ 0.9.8, pinned by commit. Update on purpose, never by accident: a new
+# engine version can change how old mixes sound.
+opendj-engine = { git = "https://github.com/openwave-studio/opendj", rev = "cb430308488354f13f512c328d592da0a093d12d", default-features = false }
+opendj-control = { git = "https://github.com/openwave-studio/opendj", rev = "cb430308488354f13f512c328d592da0a093d12d" }
+
+# openDJ needs its own copy of the key lock library, and Cargo doesn't pass a
+# dependency's patches on. Segue's copy also makes it give the same sound every
+# time: see third_party/signalsmith-stretch/SEGUE.md.
+[patch.crates-io]
+signalsmith-stretch = { path = "third_party/signalsmith-stretch" }
+
+# The engine is too slow to test without optimisation.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.dev]
+opt-level = 1

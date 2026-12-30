@@ -1,0 +1,11 @@
+[package]
+name = "segue-mixlog"
+description = "The mix log: every move a DJ made, with the exact frame it took effect on"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

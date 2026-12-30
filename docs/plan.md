@@ -10,11 +10,23 @@ A real desktop app you install and open, with no browser or web page inside. Sev
 
 | Route | What you gain | What it costs |
 |---|---|---|
-| A separate app on openDJ's engine (chosen) | Working decks and controller support early. Your time goes into replay, joining and coaching, a combination no other app we found offers. | You depend on a young project. It is still in beta and changes weekly, so pin one version and update on purpose. |
+| A separate app on openDJ's engine (chosen) | Working decks and controller support early. Your time goes into practice: exact replay, take-over drills, joining and coaching. | You depend on a young project. It is still in beta and changes weekly, so pin one version and update on purpose. |
 | Add these features to openDJ itself | Existing users and contributors from the first day. | Its maintainers decide what gets in. New features need an accepted proposal first. |
 | Write the engine from scratch | Full control, and the most learning. | Decks, beat grids, key lock, looping and headphones all come before anything new. |
 
-**Why openDJ looks right.** Its engine handles audio output, decoding, tempo stretch and beat tracking with well-known Rust libraries. Its guide lists the DDJ-FLX4 as supported with every control mapped, and its release notes say recordings carry fader and knob moves as automation. The engine code has not been reviewed yet, so stage one checks whether those moves are exact enough for true replay.
+**Why openDJ looks right.** Its engine handles audio output, decoding, tempo stretch and beat tracking with well-known Rust libraries. Its guide lists the DDJ-FLX4 as supported with every control mapped, and its release notes say recordings carry fader and knob moves as automation. Those logs are not exact enough for true replay: they are written about every 5 ms, and openDJ's own task list still has frame-accurate logging to do. So Segue uses the engine and keeps its own log.
+
+### What openDJ already does
+
+openDJ covers part of the same ground. This comes from reading the source and guide of version 0.9.8, not from trying each feature.
+
+- **Recorded sets open as a timeline.** openDJ Studio, a preview app that ships with it, rebuilds a recorded set with one track per deck and your moves as automation. You can change a transition, swap a track and export the result.
+- **Some problems can be found automatically.** Its engine has checks for clipping, silence, level jumps, beat drift, effects left on and jumps in the middle of a phrase. They were part of an earlier Mixed Set Editor, which Studio replaced. We found no screen that uses them in 0.9.8, though a panel for them is planned.
+- **Tracks are split into phrases.** Intro, Build, Drop, Chorus, Verse, Breakdown and Outro show on the waveforms, and Automix can use them.
+- **Pair mixes.** Automix can repeat how you mixed two tracks: the same points and the same length. The moves themselves are not kept.
+- **A set builder is planned.** It would pick and order tracks for a set. We found a proposal but no code yet.
+
+**What Segue adds.** Segue is for practice: exact replay, take-over drills, joining saved transitions and tracking your progress. It plans to reuse openDJ's phrase detection where it can.
 
 ```mermaid
 flowchart LR
@@ -34,7 +46,7 @@ Your moves reach the engine without passing through the interface. A crash in th
 | Part | Use | Why |
 |---|---|---|
 | Interface | Slint | Native windows with a design language suited to custom knobs and decks, and a stable 1.x API. openDJ uses it too. egui is a good second choice but warns of breaking changes, and Iced calls itself experimental. |
-| Audio engine | openDJ's engine, pinned to one version | Has no dependency on openDJ's interface. |
+| Audio engine | openDJ's engine, pinned to one version | Has no dependency on openDJ's interface, and includes phrase detection. |
 | Audio output | cpal (inside the engine) | Talks to macOS CoreAudio directly. Needs macOS 14.2 or later. |
 | Controller | midir | Reads MIDI on macOS, Windows and Linux. It can't announce unplugging, so the app checks the port list every second or two. |
 | Music files | Symphonia | Decodes in Rust, including gapless MP3. Using one decoder everywhere keeps cue points in place. |
@@ -102,7 +114,7 @@ The engine counts audio frames. Each fader, knob, button and jog move is stored 
 
 ```text
 {"n":412,"f":1620000,"deck":2,"c":"eq_low","v":0.50,"src":"midi"}
-{"n":413,"f":1622880,"deck":2,"c":"rate","v":1.0021,"src":"jog"}
+{"n":413,"f":1622880,"deck":2,"c":"jog","v":1.5,"src":"midi"}
 {"n":431,"f":2340000,"deck":1,"c":"fx_type","v":"echo@1","src":"midi"}
 {"n":432,"f":2340000,"deck":1,"c":"fx_beats","v":0.75,"src":"midi"}
 {"n":433,"f":2340000,"deck":1,"c":"fx_on","v":1,"src":"midi"}
@@ -111,13 +123,13 @@ n    order, breaks ties on the same frame
 f    engine frame at 48 kHz (1620000 = 33.75 s)
 c    named control, so replay needs no controller
 v    resulting value, never a raw MIDI number
-src  midi, jog, ui or engine (such as sync)
+src  midi, ui or engine (such as sync)
 ```
 
 ### Rules that keep replays honest
 
 - **Record results, not hardware.** Store "low EQ at 0.50", after the controller mapping. Old mixes then survive a new controller. Raw MIDI is an optional second file for debugging.
-- **Record jog moves as playback speed.** Raw jog ticks depend on the hardware. The speed they caused does not.
+- **Record jog moves after the controller mapping.** Raw jog ticks depend on the hardware. The mapping turns them into one unit for every controller.
 - **Never write to disk on the audio thread.** It drops moves into a lock-free queue and a second thread saves them. A crash loses at most the last moment.
 - **Use one MP3 decoder everywhere.** Decoders can disagree on where an MP3 starts. DJs moving between apps report cue points about 26 ms out, enough to hear. Store the decoder version with each beat grid.
 - **Fingerprint the audio, not the file.** Editing a title tag must not break a saved mix. Re-encoding the track should, and the app says so.
@@ -218,17 +230,19 @@ The log records which effect was on, for which deck, its beat length and its dep
 - **Repeat the randomness.** Noise effects store their starting seed, so every render matches.
 - **Version each effect.** If an echo is improved later, old mixes keep the old sound.
 
-openDJ's guide maps the FLX4's Beat FX and CFX controls, but which effects its engine includes is not confirmed yet. Check them in the trial. Missing ones can be written in Rust as small separate packages, which also suit new contributors.
+openDJ's guide maps the FLX4's Beat FX and CFX controls, and its engine includes a match for each beat effect above. Trans uses its Gate, and ping pong uses its Multi Tap. How close they sound still needs a listen. Missing ones can be written in Rust as small separate packages, which also suit new contributors.
 
 ## A phrase map shows what is playing, bar by bar
 
 When you add a track, the app splits it into phrases and labels each one in plain words, such as "drums only" or "bass and melody". You see the labels on the waveforms, in the library and in the coach's suggestions.
 
+**This doesn't start from nothing.** openDJ's engine already splits a track into phrases of whole bars, using the beat grid, the level of the lows, mids and highs, and the chords. It names them too. Segue plans to reuse that where it can. Some of openDJ's phrase work is unfinished, such as searching by phrase. The closest thing we found to labels like "drums only" is a bar on the waveform where someone sings.
+
 1. **Find the bars**: Beat This! marks beats and the first beat of each bar.
 2. **Split the sound**: Demucs separates drums, bass, vocals and everything else. The app shows "everything else" as melody.
 3. **Measure each bar**: Compare how loud each part is with its own loudest section in the track. That decides whether it counts as playing.
-4. **Mark the changes**: A phrase starts where parts enter or leave. Boundaries prefer 8, 16 and 32-bar steps, but can break the pattern.
-5. **Suggest a name**: Rules guess Intro, Build, Drop, Break or Outro from the parts, the energy and the position.
+4. **Mark the changes**: Start from openDJ's phrase edges, then adjust them where parts enter or leave. Boundaries prefer 8, 16 and 32-bar steps, but can break the pattern.
+5. **Suggest a name**: Start from openDJ's name, such as Intro, Build, Drop or Outro. Rules then check it against the parts, the energy and the position.
 
 ### What the labels lead to
 
@@ -288,7 +302,14 @@ Load the last keyframe before the playhead, then apply the moves after it. That 
 - **State is exact, sound after a jump is very close.** Tempo stretch, echo and reverb all depend on earlier sound, so the app quietly runs them in after a seek. A full render from the start must be identical every time.
 - **A missing track doesn't break the mix.** Moves still play on screen, with a prompt to locate the file.
 
-**Is this new?** Parts of it exist. Density records moves from networked Pioneer DJ gear using paid hardware. openDJ says its recordings carry fader and knob moves. PhairDJ, an early open-source app, lists recording and replaying a transition as a feature. We found nothing that joins replay, take-over practice, set joining and coaching. That combination is the point of Segue.
+### What makes a replay exact
+
+- **Fixed steps.** The engine always runs 64 frames at a time, about 1.3 ms. It smooths knob moves once per step, so steps of another size would sound slightly different. Sound cards ask for other sizes, and Segue hides that from the engine.
+- **The real frame.** Moves only land between steps. Each one is logged with the frame it really took effect on, not the time its message arrived. Each button press gets a step of its own, because the engine would otherwise handle two at once in its own order.
+- **The beats as they were.** A mix keeps each track's tempo and beat grid from the day it was played. Correcting a grid later doesn't change old mixes.
+- **No random key lock.** openDJ's key lock started from a random seed. In some mixes, such as when a key-locked deck was dragged backwards, that made replays differ. Segue carries a copy with one change, a fixed seed, in `third_party/signalsmith-stretch`. `SEGUE.md` there explains it.
+
+**Is this new?** Parts of it exist. Density records moves from networked Pioneer DJ gear using paid hardware. openDJ logs fader and knob moves beside each recording, and its Studio rebuilds the set from them for editing. PhairDJ, an early open-source app, lists recording and replaying a transition as a feature. In openDJ 0.9.8 we found no exact move-by-move replay, no way to take over from a point in a replay, no joining of transitions from separate recordings with a check that they fit, and no coaching across your own past mixes. We read its source and did not try everything, and other apps may do some of this.
 
 ## Two saved transitions join on the track they share
 
@@ -414,7 +435,7 @@ Every feature depends on the log reproducing the mix. Test that first, with two 
 1. **Trial and engine proof.** Try openDJ with your FLX4. Then drive its engine from a small test program that logs every move and plays the log back. *Done when: The same log, with echo and reverb in it, renders twice to identical audio, and live state matches replay at every keyframe.*
 2. **Usable decks.** The Perform screen in Slint, on top of the engine: library, beat grids, cueing, loops, key lock, headphones and the listed effects. *Done when: You can practise for an hour with no dropouts and choose it over your current software.*
 3. **Save and replay.** Replay screen, scrubbing, compare and take over. *Done when: Quit, reopen, and replay last week's take with every move in place. Publish the first open release here.*
-4. **Phrase map.** Stem splitting, section boundaries, "what is playing" labels, corrections and mix points. *Done when: On 30 tracks you mark by ear, nine in ten boundaries land within one bar.*
+4. **Phrase map.** openDJ's phrases as a start, then stem splitting, "what is playing" labels, corrections and mix points. *Done when: On 30 tracks you mark by ear, nine in ten boundaries land within one bar.*
 5. **Set builder.** Find transitions, check joins, build and export sets. *Done when: Three separately recorded transitions export as one mix with no audible seam.*
 6. **Measured coach.** Metrics, limits, pair verdicts and simulated approaches. No language model. *Done when: Its flags agree with your own notes on 20 takes you judged first.*
 7. **Local AI and video.** Written explanations, then importing recordings as estimated takes. *Done when: Every claim links to a measurement, with the network switched off.*
@@ -471,10 +492,12 @@ CONTRIBUTING.md  CODE_OF_CONDUCT.md  LICENSE
 
 **Decided:** Segue builds on openDJ's engine. The first job is a small test program that logs every move and plays the log back exactly. Nothing else starts until that passes.
 
+**Done so far:** that test exists as a small Rust library. It plays a minute of generated tracks and replays the log to identical sound. A real controller, real music and any interface are still to come.
+
 **Also settled:** native Rust desktop app, macOS first, DDJ-FLX4 first, GPL-3.0-or-later, all data local.
 
 If the engine can't replay moves exactly, only the engine choice changes. The log format, database, join rules, coach and screens stay as they are.
 
 ### Sources
 
- [openDJ](https://github.com/openwave-studio/opendj), [openDJ engine package](https://github.com/openwave-studio/opendj/blob/main/crates/engine/Cargo.toml), [openDJ releases](https://github.com/openwave-studio/opendj/releases), [openDJ contributing guide](https://github.com/openwave-studio/opendj/blob/main/CONTRIBUTING.md), [openDJ on the DDJ-FLX4](https://opendj.app/docs/controllers/pioneer-ddj-flx4), [DDJ-FLX4 controls in rekordbox](https://cdn.rekordbox.com/files/20221108163821/DDJ-FLX4_Hardware_Diagram_en.pdf), [Pioneer DJ mixer effects](https://www.pioneerdj.com/en/product/features/mixer/pro-fx-djm-750mk2/), [DJM effect list](https://www.delamar.de/dj/dj-effekte-50757), [Serato effect list](https://support.serato.com/hc/en-us/articles/10271055029263-DJ-FX-Channel-FX-list), [PhairDJ](https://github.com/mazer666/PhairDJ), [rust-dj-deck](https://github.com/hectorolisan/rust-dj-deck), [Backspn](https://github.com/suitux/Backspn), [Slint](https://github.com/slint-ui/slint), [Slint licence](https://github.com/slint-ui/slint/blob/master/LICENSE.md), [egui](https://github.com/emilk/egui), [Iced](https://github.com/iced-rs/iced), [cpal](https://docs.rs/crate/cpal/latest), [midir](https://github.com/Boddlnagg/midir), [Symphonia](https://docs.rs/crate/symphonia/latest), [Mixxx on the DDJ-FLX4](https://manual.mixxx.org/2.5/en/hardware/controllers/pioneer_ddj_flx4), [Mixxx FLX4 mapping](https://github.com/mixxxdj/mixxx/blob/main/res/controllers/Pioneer-DDJ-FLX4.midi.xml), [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch), [Beat This! paper](https://arxiv.org/html/2407.21658v1), [All-In-One structure analyser](https://github.com/mir-aidj/all-in-one), [rekordbox phrase FAQ](https://rekordbox.com/en/support/faq/rekordbox7/), [libKeyFinder](https://www.github.com/mixxxdj/libkeyfinder), [Demucs ONNX](https://pypi.org/project/demucs-onnx/), [llama.cpp structured output](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md), [the 26 ms cue shift](https://dj-kb.readthedocs.io/dj_collection_converters/), [DJ mix alignment study, ISMIR 2020](https://arxiv.org/abs/2008.10267v1), [Density review](https://www.digitaldjtips.com/density-record-edit-master-dj-sets/), [JUCE](https://juce.com/get-juce/). Licence notes are a developer's reading, not legal advice.
+ [openDJ](https://github.com/openwave-studio/opendj), [openDJ engine package](https://github.com/openwave-studio/opendj/blob/main/crates/engine/Cargo.toml), [openDJ releases](https://github.com/openwave-studio/opendj/releases), [openDJ contributing guide](https://github.com/openwave-studio/opendj/blob/main/CONTRIBUTING.md), [openDJ on recorded sets](https://github.com/openwave-studio/opendj/blob/cb430308488354f13f512c328d592da0a093d12d/website/docs/src/content/docs/guide/recorded-sets.md), [openDJ mix checks](https://github.com/openwave-studio/opendj/blob/cb430308488354f13f512c328d592da0a093d12d/crates/engine/src/set_checks.rs), [openDJ phrase detection](https://github.com/openwave-studio/opendj/blob/cb430308488354f13f512c328d592da0a093d12d/crates/engine/src/phrases.rs), [openDJ Studio task list](https://github.com/openwave-studio/opendj/blob/cb430308488354f13f512c328d592da0a093d12d/openspec/changes/add-opendj-studio/tasks.md), [openDJ set builder proposal](https://github.com/openwave-studio/opendj/blob/cb430308488354f13f512c328d592da0a093d12d/openspec/changes/add-set-builder/proposal.md), [openDJ on the DDJ-FLX4](https://opendj.app/docs/controllers/pioneer-ddj-flx4), [DDJ-FLX4 controls in rekordbox](https://cdn.rekordbox.com/files/20221108163821/DDJ-FLX4_Hardware_Diagram_en.pdf), [Pioneer DJ mixer effects](https://www.pioneerdj.com/en/product/features/mixer/pro-fx-djm-750mk2/), [DJM effect list](https://www.delamar.de/dj/dj-effekte-50757), [Serato effect list](https://support.serato.com/hc/en-us/articles/10271055029263-DJ-FX-Channel-FX-list), [PhairDJ](https://github.com/mazer666/PhairDJ), [rust-dj-deck](https://github.com/hectorolisan/rust-dj-deck), [Backspn](https://github.com/suitux/Backspn), [Slint](https://github.com/slint-ui/slint), [Slint licence](https://github.com/slint-ui/slint/blob/master/LICENSE.md), [egui](https://github.com/emilk/egui), [Iced](https://github.com/iced-rs/iced), [cpal](https://docs.rs/crate/cpal/latest), [midir](https://github.com/Boddlnagg/midir), [Symphonia](https://docs.rs/crate/symphonia/latest), [Mixxx on the DDJ-FLX4](https://manual.mixxx.org/2.5/en/hardware/controllers/pioneer_ddj_flx4), [Mixxx FLX4 mapping](https://github.com/mixxxdj/mixxx/blob/main/res/controllers/Pioneer-DDJ-FLX4.midi.xml), [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch), [Beat This! paper](https://arxiv.org/html/2407.21658v1), [All-In-One structure analyser](https://github.com/mir-aidj/all-in-one), [rekordbox phrase FAQ](https://rekordbox.com/en/support/faq/rekordbox7/), [libKeyFinder](https://www.github.com/mixxxdj/libkeyfinder), [Demucs ONNX](https://pypi.org/project/demucs-onnx/), [llama.cpp structured output](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md), [the 26 ms cue shift](https://dj-kb.readthedocs.io/dj_collection_converters/), [DJ mix alignment study, ISMIR 2020](https://arxiv.org/abs/2008.10267v1), [Density review](https://www.digitaldjtips.com/density-record-edit-master-dj-sets/), [JUCE](https://juce.com/get-juce/). Licence notes are a developer's reading, not legal advice.

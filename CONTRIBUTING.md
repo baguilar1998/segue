@@ -1,13 +1,13 @@
 # Contributing to Segue
 
-Thanks for your interest. Segue is at the planning stage, so opinions are as useful as code right now.
+Thanks for your interest. Segue is at an early stage, so opinions are as useful as code right now.
 
 ## Good ways to help today
 
 - **Read the [plan](docs/plan.md)** and open an issue if something looks wrong or missing.
 - **Tell us how you practise.** What do you wish you could see after a mix?
 - **Own a controller other than the DDJ-FLX4?** Open an issue with its name and any MIDI documentation you know of.
-- **Know Rust audio, MIDI or Slint?** The first task is proving that a saved mix replays exactly. See the build order in the plan.
+- **Know Rust audio, MIDI or Slint?** Exact replay works in `crates/mixlog` and `crates/player`. Usable decks with the DDJ-FLX4 come next. See the build order in the plan.
 
 ## Before you write code
 
