@@ -6,7 +6,8 @@ use objc2_foundation::NSData;
 
 const ICON: &[u8] = include_bytes!("../icon/segue.icns");
 
-/// Shows the icon. Call it once the window has been made.
+/// Shows the icon. It only stays if the app is already running its window:
+/// macOS gives the app a new place in the Dock, without it, as that starts.
 pub fn show_icon() {
     let Some(main) = MainThreadMarker::new() else {
         return;

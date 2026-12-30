@@ -6,6 +6,8 @@ mod dock;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
+#[cfg(target_os = "macos")]
+use std::time::Duration;
 
 use segue::screen::{Request, Screen};
 use segue::studio::Studio;
@@ -34,7 +36,8 @@ fn run() -> Result<(), String> {
     };
 
     #[cfg(target_os = "macos")]
-    dock::show_icon();
+    // Before the window is running, there is no place in the Dock to put it.
+    slint::Timer::single_shot(Duration::ZERO, dock::show_icon);
 
     let show = screen.clone();
     let theirs = studio.clone();
