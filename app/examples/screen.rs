@@ -16,6 +16,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use segue::screen::{MixRow, Replaying, Request, Row, Screen, Status, TrackInfo};
+use segue_library::Section;
 use segue_mixlog::{Action, Control, Value};
 use segue_player::{DeckView, MixerView};
 use slint::winit_030::winit;
@@ -666,5 +667,27 @@ fn made_up(row: &Row, bpm: f64) -> TrackInfo {
         beats: (0..((row.duration - first) / beat) as usize)
             .map(|n| first + n as f64 * beat)
             .collect(),
+        sections: [
+            "Intro",
+            "Build",
+            "Drop",
+            "Breakdown",
+            "Build",
+            "Drop",
+            "Chorus",
+            "Outro",
+        ]
+        .iter()
+        .zip(parts)
+        .enumerate()
+        .map(|(n, (name, [drums, bass, melody]))| Section {
+            start: n as f64 * row.duration / 8.0,
+            end: (n + 1) as f64 * row.duration / 8.0,
+            name: (*name).into(),
+            drums: drums > 0.4,
+            bass: bass > 0.4,
+            melody: melody > 0.4,
+        })
+        .collect(),
     }
 }

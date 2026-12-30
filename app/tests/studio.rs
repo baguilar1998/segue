@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use segue::screen::{Request, Row};
 use segue::studio::{Changes, Studio, SAMPLE_RATE};
+use segue_library::Section;
 use segue_mixlog::{Action, Control};
 
 struct Folder(PathBuf);
@@ -35,15 +36,17 @@ impl Drop for Folder {
     }
 }
 
-/// Twenty seconds of a kick on every beat and a bass note.
+/// A kick on every beat, joined by a bass note after 16 of the 32 bars.
 fn wav(path: &Path, bpm: f64, note: f64) {
     let rate = f64::from(SAMPLE_RATE);
     let mut data = Vec::new();
-    for i in 0..(20.0 * rate) as usize {
+    let bars = 4.0 * 60.0 / bpm;
+    for i in 0..(32.5 * bars * rate) as usize {
         let t = i as f64 / rate;
         let beat = (t * bpm / 60.0).fract() * 60.0 / bpm;
         let kick = (-beat * 30.0).exp() * (beat * 60.0 * std::f64::consts::TAU).sin();
-        let bass = 0.2 * (t * note * std::f64::consts::TAU).sin();
+        let bass = if t < 16.0 * bars { 0.0 } else { 0.2 };
+        let bass = bass * (t * note * std::f64::consts::TAU).sin();
         let v = ((0.7 * kick + bass) * 32_000.0) as i16;
         data.extend(v.to_le_bytes());
         data.extend(v.to_le_bytes());
@@ -73,6 +76,7 @@ struct Desk {
     rows: Vec<Row>,
     mixes: usize,
     titles: [Option<String>; 2],
+    sections: [Vec<Section>; 2],
 }
 
 impl Desk {
@@ -82,6 +86,7 @@ impl Desk {
             rows: Vec::new(),
             mixes: 0,
             titles: [None, None],
+            sections: Default::default(),
         }
     }
 
@@ -104,7 +109,9 @@ impl Desk {
         self.rows = rows.unwrap_or(std::mem::take(&mut self.rows));
         self.mixes = mixes.map_or(self.mixes, |m| m.len());
         for (deck, track) in tracks {
-            self.titles[usize::from(deck) - 1] = track.map(|t| t.title.clone());
+            let deck = usize::from(deck) - 1;
+            self.titles[deck] = track.as_ref().map(|t| t.title.clone());
+            self.sections[deck] = track.map_or(Vec::new(), |t| t.sections.clone());
         }
     }
 
@@ -158,6 +165,13 @@ fn from_a_folder_of_music_to_a_mix_taken_over() {
     desk.look();
     desk.studio.request(Request::Load { deck: 2, row: 0 });
     desk.until("loaded", |d| d.titles[1].as_deref() == Some("Glass Floor"));
+
+    // What plays in each track gets as far as the screen.
+    for sections in &desk.sections {
+        let plays: Vec<_> = sections.iter().map(|s| (s.drums, s.bass)).collect();
+        assert_eq!(plays.first(), Some(&(true, false)), "{sections:?}");
+        assert_eq!(plays.last(), Some(&(true, true)), "{sections:?}");
+    }
 
     // Record both decks playing.
     desk.act(Action::deck(1, Control::Play, 1.0));

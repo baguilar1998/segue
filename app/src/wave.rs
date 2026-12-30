@@ -338,6 +338,7 @@ mod tests {
             waveform: (0..6000).map(|i| [0, 0, 0, (i % 100) as u8]).collect(),
             bins_per_second: 100.0,
             beats: (0..120).map(|b| f64::from(b) * 0.5).collect(),
+            sections: Vec::new(),
         }
     }
 

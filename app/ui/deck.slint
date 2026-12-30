@@ -1,4 +1,4 @@
-import { DeckControls, DeckNow, Hands, Move, Pad, Theme, TrackText } from "theme.slint";
+import { DeckControls, DeckNow, Hands, Move, Pad, Part, Theme, TrackText } from "theme.slint";
 import { Choices, Key3D, Label, Lamp, Panel, Pill, Press, RoundButton, Well } from "parts.slint";
 import { Fader } from "dials.slint";
 import { Jog } from "jog.slint";
@@ -112,6 +112,7 @@ export component Deck inherits Panel {
     in property <DeckControls> controls;
     in property <DeckNow> now;
     in property <[Pad]> pads;
+    in property <[Part]> parts;
     in property <image> overview-ahead;
     in property <image> overview-played;
     in property <[string]> loop-sizes;
@@ -210,6 +211,7 @@ export component Deck inherits Panel {
             ahead: root.overview-ahead;
             played: root.overview-played;
             pads: root.pads;
+            parts: root.parts;
             now: root.now;
         }
     }
