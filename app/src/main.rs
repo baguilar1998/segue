@@ -30,6 +30,7 @@ fn run() -> Result<(), String> {
         let studio = studio.clone();
         Screen::new(move |request| match request {
             Request::AddFolder => add_folder(&studio),
+            Request::Export { mix } => export(&studio, mix),
             other => studio.borrow_mut().request(other),
         })
         .map_err(|e| e.to_string())?
@@ -52,6 +53,24 @@ fn add_folder(studio: &Rc<RefCell<Studio>>) {
         let dialog = rfd::AsyncFileDialog::new().set_title("Choose a folder of music");
         if let Some(folder) = dialog.pick_folder().await {
             studio.borrow_mut().add_folder(folder.path().into());
+        }
+    });
+    debug_assert!(asked.is_ok(), "the window is open");
+}
+
+/// Asks where to save a mix as an audio file, in the same way.
+fn export(studio: &Rc<RefCell<Studio>>, mix: usize) {
+    let Some((saved, name)) = studio.borrow().to_export(mix) else {
+        return;
+    };
+    let studio = studio.clone();
+    let asked = slint::spawn_local(async move {
+        let dialog = rfd::AsyncFileDialog::new()
+            .set_title(segue::export::RIGHTS)
+            .add_filter("WAV audio", &["wav"])
+            .set_file_name(name);
+        if let Some(file) = dialog.save_file().await {
+            studio.borrow_mut().export(saved, file.path().into());
         }
     });
     debug_assert!(asked.is_ok(), "the window is open");

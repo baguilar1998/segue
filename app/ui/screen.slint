@@ -1,5 +1,5 @@
 import {
-    DeckControls, DeckNow, Hands, Line, MixLine, MixerControls, Move, NoteLine, Pad, Part, ReplayNow, Shared, Theme, Tile, TrackText,
+    DeckControls, DeckNow, ExportNow, Hands, Line, MixLine, MixerControls, Move, NoteLine, Pad, Part, ReplayNow, Shared, Theme, Tile, TrackText,
 } from "theme.slint";
 import { Chevron, Label, Lamp, Pill, Press, Well } from "parts.slint";
 import { Outputs } from "outputs.slint";
@@ -63,6 +63,7 @@ export component DecksWindow inherits Window {
     in property <int> note-count;
     in property <string> noted;
     in property <bool> measuring;
+    in property <ExportNow> export;
     in property <ReplayNow> replay;
     in property <string> busy;
     in property <string> summary;
@@ -367,6 +368,7 @@ export component DecksWindow inherits Window {
             note-count: root.note-count;
             noted: root.noted;
             measuring: root.measuring;
+            export: root.export;
             done-typing => { keys.focus(); }
             summary: root.summary;
             notice: root.notice;

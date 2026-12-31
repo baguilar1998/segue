@@ -30,8 +30,8 @@ mod ui {
 }
 
 use ui::{
-    DeckControls, DeckNow, DecksWindow, Hands, Line, MixLine, MixerControls, Move, NoteLine, Pad,
-    Part, Plays, ReplayNow, Shared, Theme, Tile, TrackText,
+    DeckControls, DeckNow, DecksWindow, ExportNow, Hands, Line, MixLine, MixerControls, Move,
+    NoteLine, Pad, Part, Plays, ReplayNow, Shared, Theme, Tile, TrackText,
 };
 
 /// Beat effects: the log's names and what the screen calls them.
@@ -111,6 +111,12 @@ pub enum Request {
         first: usize,
         second: usize,
     },
+    /// Ask where to save a mix as an audio file, by its place in the last
+    /// [`Screen::set_mixes`], and write it there.
+    Export {
+        mix: usize,
+    },
+    CancelExport,
     /// Measure a saved mix, by its place in the last [`Screen::set_mixes`].
     /// [`Screen::set_notes`] shows the result.
     Notes {
@@ -186,6 +192,15 @@ pub struct Replaying {
     pub length: f64,
 }
 
+/// A saved mix being written to an audio file, or one that was.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Exporting {
+    /// What is going on, or where the file is.
+    pub words: String,
+    /// How much is done, in percent. `None` once it is over.
+    pub done: Option<u8>,
+}
+
 /// Everything around the decks.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Status {
@@ -206,6 +221,8 @@ pub struct Status {
     /// The saved mix that is moving the decks and mixer. Until the DJ takes
     /// over, the controls only show what it does.
     pub replay: Option<Replaying>,
+    /// The last export, until it has been on the screen for a while.
+    pub export: Option<Exporting>,
     /// Something that takes a moment, such as "Getting the mix ready".
     pub busy: Option<String>,
 }
@@ -760,6 +777,13 @@ impl Inner {
             first: first as usize,
             second: second as usize,
         }));
+        on!(on_export_mix, |me, mix| {
+            match usize::try_from(mix) {
+                Ok(mix) if mix < me.mixes.borrow().len() => me.ask(Request::Export { mix }),
+                _ => me.tell("Click a mix in the list first, then Export."),
+            }
+        });
+        on!(on_cancel_export, |me| me.ask(Request::CancelExport));
         on!(on_open_notes, |me, mix| {
             let mix = mix as usize;
             let row = me.mixes.borrow().get(mix).cloned();
@@ -1077,6 +1101,12 @@ impl Inner {
         }
         ui.set_message(s.message.as_deref().unwrap_or_default().into());
         ui.set_busy(s.busy.as_deref().unwrap_or_default().into());
+        let export = s.export.as_ref();
+        ui.set_export(ExportNow {
+            words: export.map_or("", |e| &e.words).into(),
+            running: export.is_some_and(|e| e.done.is_some()),
+            done: f32::from(export.and_then(|e| e.done).unwrap_or(0)) / 100.0,
+        });
         ui.set_recording(s.recording.is_some());
         ui.set_recorded(s.recording.map(clock::recorded).unwrap_or_default().into());
     }

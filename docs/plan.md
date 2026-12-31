@@ -343,7 +343,7 @@ join(x, y):
 
 **Finding a whole set.** Treat each saved transition as a point and each valid join as a link. The app searches for a path between two tracks, or the longest set with no repeats, preferring clean joins and your highest-rated takes.
 
-A set stores only references and join settings. Export renders it to a WAV file faster than real time, using the same engine.
+A set stores only references and join settings. Export renders it to a WAV file faster than real time, using the same engine. It keeps 24 bits a sample, so nothing is lost that can be heard and no noise has to be added to hide the rounding. Compressed files such as FLAC can come later.
 
 ## Measure first, then let the AI explain
 

@@ -17,6 +17,7 @@ use segue_mixes::{Saved, Shelf};
 use segue_output::Output;
 use segue_player::{DeckView, MixerView, OnDeck, Tracks};
 
+use crate::export::{self, Exports};
 use crate::screen::{MixRow, Replaying, Request, Row, Status, TrackInfo};
 use crate::settings;
 
@@ -107,6 +108,7 @@ pub struct Studio {
     look: Option<Sender<PathBuf>>,
     join: Option<Sender<Join>>,
     measure: Option<Sender<Saved>>,
+    exports: Exports,
     threads: Vec<JoinHandle<()>>,
     closing: Arc<AtomicBool>,
     news: Receiver<News>,
@@ -190,6 +192,7 @@ impl Studio {
             look: Some(look),
             join: Some(join),
             measure: Some(measure),
+            exports: Exports::default(),
             threads,
             closing,
             news,
@@ -289,6 +292,12 @@ impl Studio {
                 self.join(first, second);
                 Ok(())
             }
+            // Only the window can ask what to call the file.
+            Request::Export { .. } => Ok(()),
+            Request::CancelExport => {
+                self.exports.cancel();
+                Ok(())
+            }
             Request::Notes { mix } => {
                 self.measure(mix);
                 Ok(())
@@ -342,6 +351,21 @@ impl Studio {
         };
         if join.send(job).is_ok() {
             self.joining += 1;
+        }
+    }
+
+    /// A mix to export, by its place in the list, and a name for its file.
+    pub fn to_export(&self, mix: usize) -> Option<(Saved, String)> {
+        let saved = self.mixes.get(mix)?;
+        Some((saved.clone(), export::file_name(&saved.title)))
+    }
+
+    /// Starts writing a mix to an audio file, in place of any that is there.
+    pub fn export(&mut self, saved: Saved, to: PathBuf) {
+        let booth = self.booth.as_ref().expect("open until dropped");
+        let started = self.exports.start(booth, &self.library, saved, to);
+        if let Err(problem) = started {
+            self.say(problem);
         }
     }
 
@@ -429,6 +453,9 @@ impl Studio {
                     changes.notes.push((mix, blends));
                 }
             }
+        }
+        if let Some(problem) = self.exports.catch_up() {
+            self.say(problem);
         }
         // A replay ends where the mix does.
         if let Some((saved, at)) = self.booth().replaying() {
@@ -544,6 +571,7 @@ impl Studio {
                 (0, _, _) => Some("Joining the mixes".into()),
                 _ => Some("Getting it ready".into()),
             },
+            export: self.exports.now(),
             replay: replaying.map(|(saved, at)| Replaying {
                 id: saved.id,
                 at,
@@ -559,6 +587,7 @@ impl Drop for Studio {
         self.connection = None;
         self.output = None;
         self.closing.store(true, Ordering::Relaxed);
+        self.exports.close();
         // Without senders, the threads finish what they have and stop.
         self.fetch = None;
         self.look = None;
@@ -572,7 +601,10 @@ impl Drop for Studio {
     }
 }
 
-fn thread(name: &str, run: impl FnOnce() + Send + 'static) -> Result<JoinHandle<()>, String> {
+pub(crate) fn thread<T: Send + 'static>(
+    name: &str,
+    run: impl FnOnce() -> T + Send + 'static,
+) -> Result<JoinHandle<T>, String> {
     std::thread::Builder::new()
         .name(name.into())
         .spawn(run)
@@ -638,7 +670,11 @@ impl Fetcher {
 }
 
 /// Finds every track these mixes used.
-fn tracks_of(booth: &Booth, library: &Library, mixes: &[&Saved]) -> Result<Tracks, String> {
+pub(crate) fn tracks_of(
+    booth: &Booth,
+    library: &Library,
+    mixes: &[&Saved],
+) -> Result<Tracks, String> {
     let mut tracks = Tracks::default();
     for saved in mixes {
         for need in booth.needs(saved)? {

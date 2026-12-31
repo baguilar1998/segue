@@ -6,7 +6,8 @@
 //! `--shot out.png` saves a picture instead, from a window that is never seen.
 //! `--size 1440x900`, `--scale 2` and `--state playing|empty|long|problem|
 //! found|sweep|mixes|no-mixes|replay|skip|busy|
-//! start|swap|drift|notes|measuring|no-blends|failed|note-replay|corrected`
+//! start|swap|drift|notes|measuring|no-blends|failed|note-replay|corrected|
+//! exporting|exported`
 //! say of what, `--browse 40` which row to choose and `--click 300,200` where to
 //! click first. `--cost` measures how long frames take.
 
@@ -16,7 +17,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use segue::screen::{MixRow, Replaying, Request, Row, Screen, Status, TrackInfo};
+use segue::screen::{Exporting, MixRow, Replaying, Request, Row, Screen, Status, TrackInfo};
 use segue_coach::{About, Bass, Beats, Blend, Facts, Help, Note, Start, Volume};
 use segue_library::Section;
 use segue_mixlog::{Action, Control, Value};
@@ -87,7 +88,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     screen.set_rows(engine.borrow().rows());
     screen.set_mixes(engine.borrow().mixes.clone());
-    if let "mixes" | "no-mixes" | "replay" | "skip" | "busy" = args.state.as_str() {
+    if let "mixes" | "no-mixes" | "replay" | "skip" | "busy" | "exporting" | "exported" =
+        args.state.as_str()
+    {
         screen.show_mixes();
     }
     if let "notes" | "measuring" | "no-blends" | "failed" | "note-replay" = args.state.as_str() {
@@ -438,6 +441,18 @@ impl Engine {
                 engine.status.recording = None;
                 engine.status.busy = Some("Getting the mix ready".into());
             }
+            "exporting" => {
+                engine.status.export = Some(Exporting {
+                    words: "Exporting Friday warm-up, 42%".into(),
+                    done: Some(42),
+                });
+            }
+            "exported" => {
+                engine.status.export = Some(Exporting {
+                    words: "Saved as Friday warm-up.wav in the folder Music".into(),
+                    done: None,
+                });
+            }
             "measuring" => engine.status.busy = Some("Measuring the mix".into()),
             "replay" | "skip" | "note-replay" => {
                 engine.status.recording = None;
@@ -592,6 +607,13 @@ impl Engine {
                     }
                 });
             }
+            Request::Export { mix } => {
+                self.status.export = Some(Exporting {
+                    words: format!("Exporting {}, 42%", self.mixes[mix].title),
+                    done: Some(42),
+                });
+            }
+            Request::CancelExport => self.status.export = None,
             Request::Record(on) => self.status.recording = on.then_some(Duration::ZERO),
         }
     }

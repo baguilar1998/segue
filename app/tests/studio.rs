@@ -295,6 +295,107 @@ fn two_saved_mixes_become_one() {
 }
 
 #[test]
+fn a_mix_becomes_an_audio_file() {
+    let folder = Folder::new();
+    let (night, glass) = (
+        folder.music().join("Night Bus.wav"),
+        folder.music().join("Glass Floor.wav"),
+    );
+    wav(&night, 124.0, 55.0);
+    wav(&glass, 124.0, 65.4);
+    let mut desk = Desk::open(&folder);
+    desk.studio.add_folder(folder.music());
+    desk.until("analysed", |d| {
+        d.rows.len() == 2 && d.rows.iter().all(|r| r.bpm.is_some())
+    });
+    desk.until("quiet", |d| d.studio.status().scanning.is_none());
+    desk.studio.request(Request::Load { deck: 1, row: 1 });
+    desk.studio.request(Request::Load { deck: 2, row: 0 });
+    desk.until("loaded", |d| d.titles.iter().all(Option::is_some));
+
+    // The mix starts partway through the session.
+    desk.act(Action::shared(Control::Crossfader, 0.5));
+    desk.act(Action::deck(1, Control::Play, 1.0));
+    desk.hear(1.3);
+    desk.studio.request(Request::Record(true));
+    let mut heard = desk.hear(1.0);
+    for action in [
+        Action::deck(2, Control::Play, 1.0),
+        Action::deck(1, Control::EqLow, 0.2),
+    ] {
+        desk.studio.request(Request::Action(action));
+        heard.extend(desk.hear(1.0));
+    }
+    desk.studio.request(Request::Record(false));
+    desk.look();
+    desk.studio.request(Request::RenameMix {
+        mix: 0,
+        title: "Warm-up: 1/2".into(),
+    });
+    desk.look();
+    assert_eq!((desk.mixes, desk.message()), (1, None));
+
+    let (saved, name) = desk.studio.to_export(0).unwrap();
+    assert_eq!(name, "Warm-up- 1-2.wav");
+    let out = folder.0.join("out");
+    fs::create_dir(&out).unwrap();
+    let file = out.join(name);
+    fs::write(&file, "old").unwrap();
+    let words = |d: &mut Desk| d.studio.status().export.map_or(String::new(), |e| e.words);
+    let running = |d: &mut Desk| d.studio.status().export.is_some_and(|e| e.done.is_some());
+
+    // Called off at once, it leaves the file that was there.
+    desk.studio.export(saved.clone(), file.clone());
+    assert!(words(&mut desk).starts_with("Exporting Warm-up: 1/2, "));
+    desk.studio.request(Request::CancelExport);
+    assert_eq!(words(&mut desk), "Cancelling the export");
+    desk.until("called off", |d| !running(d));
+    assert_eq!((words(&mut desk), desk.message()), (String::new(), None));
+    assert_eq!(fs::read(&file).unwrap(), b"old");
+
+    // The decks go on, and so does recording.
+    desk.studio.export(saved.clone(), file.clone());
+    desk.studio.request(Request::Record(true));
+    desk.until("exported", |d| !running(d));
+    desk.studio.request(Request::Record(false));
+    desk.look();
+    assert_eq!((desk.mixes, desk.message()), (2, None));
+    assert_eq!(
+        words(&mut desk),
+        "Saved as Warm-up- 1-2.wav in the folder out"
+    );
+    assert_eq!(fs::read_dir(&out).unwrap().count(), 1);
+
+    // It is what the DJ heard while recording it, sample for sample.
+    let bytes = fs::read(&file).unwrap();
+    let (head, sound) = bytes.split_at(44);
+    assert_eq!(head[24..28], SAMPLE_RATE.to_le_bytes());
+    assert_eq!(sound.len(), heard.len() * 3);
+    let loudest = heard.iter().fold(0.0f32, |a, v| a.max(v.abs()));
+    assert!(loudest > 0.3, "{loudest}");
+    for (i, (b, was)) in sound.chunks(3).zip(&heard).enumerate() {
+        let is = i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8;
+        let off = f64::from(is) - f64::from(*was) * 8_388_608.0;
+        assert!(off.abs() <= 0.5, "sample {i}: {is} for {was}");
+    }
+
+    // Without its music there is no file, and the old one stays.
+    wav(&night, 124.0, 49.0);
+    desk.studio.export(saved.clone(), file.clone());
+    desk.until("refused", |d| d.message().is_some());
+    let told = desk.message().unwrap();
+    assert!(told.contains("Night Bus has changed"), "{told}");
+    fs::remove_file(&glass).unwrap();
+    fs::remove_file(&night).unwrap();
+    desk.studio.export(saved, out.join("new.wav"));
+    desk.until("refused", |d| d.message().is_some_and(|m| m != told));
+    let told = desk.message().unwrap();
+    assert!(told.contains("Night Bus"), "{told}");
+    assert!(fs::read(&file).unwrap() == bytes);
+    assert_eq!(fs::read_dir(&out).unwrap().count(), 1);
+}
+
+#[test]
 fn a_recorded_mix_gets_notes_on_the_screen() {
     let folder = Folder::new();
     for (name, note) in [("Alpha", 55.0), ("Bravo", 65.4)] {

@@ -353,6 +353,55 @@ fn mixes_are_renamed_in_place() {
 }
 
 #[test]
+fn the_chosen_mix_is_exported() {
+    let (screen, asked) = screen();
+    show(&screen, &deck(), &Status::default());
+    let button = "Export the chosen mix as an audio file";
+    let shown = |label: &str| {
+        let mut all = ElementHandle::find_by_accessible_label(&screen.0.ui, label);
+        all.any(|e| e.size().width > 0.0)
+    };
+    screen.show_mixes();
+    show(&screen, &deck(), &Status::default());
+    assert!(!shown(button), "there is nothing to export");
+    let mut list = mixes();
+    list[1].title = "Later one".into();
+    screen.set_mixes(list);
+    show(&screen, &deck(), &Status::default());
+    click(&screen, button);
+    assert_eq!(asked.take(), []);
+    assert!(screen.0.ui.get_notice().contains("Click a mix"));
+    click(&screen, "Later one, Today, 1:40");
+    click(&screen, button);
+    assert_eq!(asked.take(), [Request::Export { mix: 1 }]);
+
+    let with = |words: &str, done| Status {
+        export: Some(Exporting {
+            words: words.into(),
+            done,
+        }),
+        ..Status::default()
+    };
+    mock_elapsed_time(NOTICE);
+    show(
+        &screen,
+        &deck(),
+        &with("Exporting Later one, 42%", Some(42)),
+    );
+    assert!(shown("Exporting Later one, 42%"));
+    click(&screen, "Cancel the export");
+    assert_eq!(asked.take(), [Request::CancelExport]);
+    let saved = "Saved as Later one.wav in the folder Music";
+    show(&screen, &deck(), &with(saved, None));
+    assert!(shown(saved));
+    find(&screen, button);
+    // Also for a DJ who has gone on to look for a track.
+    click(&screen, "Show Tracks");
+    show(&screen, &deck(), &with(saved, None));
+    assert!(shown(saved) && !shown(button));
+}
+
+#[test]
 fn a_mix_is_joined_to_the_one_picked_before_it() {
     let (screen, asked) = screen();
     let mut list = mixes();
