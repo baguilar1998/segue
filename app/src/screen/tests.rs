@@ -395,6 +395,10 @@ fn notes_replay_the_mix_from_just_before() {
         at: 75.0,
         what: "Both basslines played together for 16 s".into(),
         hint: "Swap them".into(),
+        help: segue_coach::Help {
+            why: "It sounds muddy.",
+            how: "Use the low knobs.",
+        },
     };
     let blend = |notes| Blend {
         from: "Night Bus".into(),
@@ -441,6 +445,11 @@ fn notes_replay_the_mix_from_just_before() {
             line("0:02", "Nothing stood out in the basslines", ""),
         ]
     );
+    let explained: Vec<_> = screen.0.notes.iter().map(|l| (l.why, l.how)).collect();
+    let help = ("It sounds muddy.".into(), "Use the low knobs.".into());
+    assert_eq!(explained[1], help);
+    assert!(explained[2..].iter().all(|l| l.0.is_empty()));
+    find(&screen, "1:15, Both basslines played together for 16 s. Swap them. It sounds muddy. Use the low knobs.");
     // The list has changed since, and the mix is now the first.
     screen.set_mixes(mixes()[1..].to_vec());
     show(&screen, &deck(), &Status::default());

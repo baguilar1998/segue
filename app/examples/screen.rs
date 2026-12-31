@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use segue::screen::{MixRow, Replaying, Request, Row, Screen, Status, TrackInfo};
-use segue_coach::{About, Bass, Beats, Blend, Facts, Note, Start, Volume};
+use segue_coach::{About, Bass, Beats, Blend, Facts, Help, Note, Start, Volume};
 use segue_library::Section;
 use segue_mixlog::{Action, Control, Value};
 use segue_player::{DeckView, MixerView};
@@ -644,11 +644,12 @@ impl Engine {
 /// Three blends: one with the longest notes there are, one with nothing to
 /// say and one that is hard to measure.
 fn blends() -> Vec<Blend> {
-    let note = |about, at, what: &str, hint: &str| Note {
+    let note = |about, at, what: &str, hint: &str, why, how| Note {
         about,
         at,
         what: what.into(),
         hint: hint.into(),
+        help: Help { why, how },
     };
     let known = Facts {
         beats: Some(Beats::default()),
@@ -686,24 +687,32 @@ fn blends() -> Vec<Blend> {
                     312.0,
                     "The new track started 3 bars after a phrase began",
                     "Start it 3 bars earlier, as the phrase begins",
+                    "Its changes come after the old track has already moved on.",
+                    "Set a hot cue where it starts, and press it as the phrase begins.",
                 ),
                 note(
                     About::Beats,
                     318.0,
                     "The beats slid from 104 to 238 ms apart, at 127.6 and 128.4 BPM",
                     "Match the tempos, or press Sync, before the fader goes up",
+                    "The kicks keep pulling apart, so the blend never settles.",
+                    "Move the tempo slider until both decks show the same BPM.",
                 ),
                 note(
                     About::Bass,
                     331.0,
                     "Both basslines played together for 26 s",
                     "Keep one low knob down until you swap them",
+                    "Two basslines at once sound muddy and can drown the kick.",
+                    "Start with the new track's low knob down. Swap both as a phrase begins.",
                 ),
                 note(
                     About::Keys,
                     338.0,
                     "Both melodies played for 124 s in distant keys, 10A and 12B",
                     "Blend where one of them has only drums",
+                    "Notes from distant keys rub against each other and can sound sour.",
+                    "Look at the waveform labels for a part without melody.",
                 ),
             ],
         ),

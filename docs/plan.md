@@ -375,6 +375,8 @@ These limits are starting points. Tune them on rated mixes, and make them adjust
 - **Loudness:** a note on drops of 4 dB that the faders made, and on tracks 3 dB apart where the same things play in both.
 - **Keys:** a note only if both melodies play for 8 seconds. Vocals can't be told from melody yet.
 
+Every kind of note also says why it matters and how to do what it suggests. Those lines are written by hand, in `crates/coach/src/notes.rs`. We tried the language model that comes with macOS instead: when held to what was measured it only repeated the note, and in its own words it gave wrong advice.
+
 ### "Can these two tracks be mixed?"
 
 No pair is truly impossible, since a hard cut always works. The app answers a narrower question: can they *blend*, using these files?

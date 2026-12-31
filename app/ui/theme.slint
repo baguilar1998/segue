@@ -134,7 +134,7 @@ export struct Line {
 export struct MixLine { title: string, when: string, tracks: string, length: string }
 
 // Something about a saved mix: a blend's heading, or what was noticed in it.
-export struct NoteLine { heading: bool, at: string, what: string, hint: string }
+export struct NoteLine { heading: bool, at: string, what: string, hint: string, why: string, how: string }
 
 // The mix that is being replayed.
 export struct ReplayNow { on: bool, title: string, at: string, length: string, played: float }

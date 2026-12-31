@@ -75,7 +75,7 @@ component Table inherits Well {
     in-out property <int> chosen: -1;
     in-out property <length> list-y;
     out property <length> head-height: Theme.px(28);
-    out property <length> row-height: Theme.px(32);
+    in property <length> row-height: Theme.px(32);
     out property <length> side: Theme.px(16);
     out property <length> gap: Theme.px(18);
     callback entered(row: int);
@@ -412,6 +412,8 @@ component NoteTable inherits Table {
     in property <[NoteLine]> notes;
     in property <bool> measuring;
     label: "Notes";
+    // Room for two lines.
+    row-height: Theme.px(50);
     list-height: list.height;
     entered(i) => { Hands.replay-note(i); }
 
@@ -437,10 +439,12 @@ component NoteTable inherits Table {
         vertical-scrollbar-policy: always-off;
         horizontal-scrollbar-policy: always-off;
         mouse-drag-pan-enabled: false;
-        for note[i] in root.notes: Rectangle {
+        for note[i] in root.notes: row := Rectangle {
             height: root.row-height;
+            property <length> line: Theme.px(19);
+            property <length> top: (self.height - (note.why != "" ? 2 : 1) * self.line) / 2;
             accessible-role: list-item;
-            accessible-label: note.at + ", " + note.what + (note.hint != "" ? ". " + note.hint : "");
+            accessible-label: note.at + ", " + note.what + (note.hint != "" ? ". " + note.hint : "") + (note.why != "" ? ". " + note.why + " " + note.how : "");
             accessible-item-selected: i == root.chosen;
             accessible-action-default => { Hands.replay-note(i); }
             if note.heading: Rectangle { background: #141818; }
@@ -450,14 +454,20 @@ component NoteTable inherits Table {
                 mouse-cursor: pointer;
                 clicked => { root.chosen = i; Hands.replay-note(i); }
             }
-            Label { x: root.side; width: root.at-width; height: parent.height; text: note.at; horizontal-alignment: right; color: Theme.soft; }
+            Label { x: root.side; y: row.top; width: root.at-width; height: row.line; text: note.at; horizontal-alignment: right; color: Theme.soft; }
             Label {
-                x: root.what-x; width: root.what-width; height: parent.height;
+                x: root.what-x; y: row.top; width: root.what-width; height: row.line;
                 text: note.what;
                 font-weight: note.heading ? 600 : 400;
                 color: note.heading || note.hint != "" ? Theme.ink : Theme.soft;
             }
-            Label { x: root.hint-x; width: root.hint-width; height: parent.height; text: note.hint; color: Theme.soft; }
+            Label {
+                x: root.hint-x; y: row.top; width: root.hint-width; height: row.line;
+                text: note.hint;
+                color: note.why != "" ? Theme.ink : Theme.soft;
+            }
+            if note.why != "": Label { x: root.what-x; y: row.top + row.line; width: root.what-width; height: row.line; text: note.why; color: Theme.soft; font-size: Theme.small; }
+            if note.why != "": Label { x: root.hint-x; y: row.top + row.line; width: root.hint-width; height: row.line; text: note.how; color: Theme.soft; font-size: Theme.small; }
             Pill {
                 x: root.replay-x + root.replay-width - self.width;
                 width: min(self.preferred-width, root.replay-width);
