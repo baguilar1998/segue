@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.baguilar1998.segue</string>
+	<key>CFBundleName</key>
+	<string>Segue</string>
+	<key>CFBundleDisplayName</key>
+	<string>Segue</string>
+	<key>CFBundleExecutable</key>
+	<string>segue</string>
+	<key>CFBundleIconFile</key>
+	<string>segue</string>
+	<!-- make-app.sh adds the version and the oldest macOS it runs on. -->
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.music</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<!-- macOS asks before an app reads these places. Segue only looks there
+	     if the DJ adds a folder that is in one of them. -->
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Segue reads the music in the folders you add. It never changes your files.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Segue reads the music in the folders you add. It never changes your files.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Segue reads the music in the folders you add. It never changes your files.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Segue reads the music in the folders you add. It never changes your files.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Segue reads the music in the folders you add. It never changes your files.</string>
+</dict>
+</plist>
