@@ -71,7 +71,7 @@ The first build downloads openDJ's source and takes several minutes. In the app,
 - [ ] Save, replay and take over (built, still to add: comparing two takes)
 - [ ] Phrase map (shows sections, what plays in them and what to do next, still to add: corrections)
 - [ ] Set builder (joins two saved mixes on a shared track, still to add: phrase jumps, finding a whole set and export)
-- [ ] Measured coach (notes on beats, basslines, phrases, volume, tempo and keys, still to add: effects left on, comparing takes)
+- [ ] Measured coach (notes on beats, basslines, phrases, volume, tempo and keys, with why each matters and what to do, still to add: effects left on, comparing takes)
 - [ ] Local AI explanations and video import
 
 ## Contributing

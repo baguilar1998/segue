@@ -9,7 +9,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use segue_coach::Blend;
+use segue_coach::{Blend, Note};
 use segue_library::Section;
 use segue_mixlog::{Action, Control};
 use segue_player::{DeckView, MixerView};
@@ -435,7 +435,7 @@ impl Screen {
 
     /// The lines of the notes that are open, as a screen reader says them.
     pub fn notes(&self) -> Vec<String> {
-        let line = |l: NoteLine| format!("{}, {}. {}", l.at, l.what, l.hint);
+        let line = |l: NoteLine| format!("{}, {}. {}. {} {}", l.at, l.what, l.hint, l.why, l.how);
         self.0.notes.iter().map(line).collect()
     }
 
@@ -1035,6 +1035,12 @@ fn note_lines(blend: &Blend) -> Vec<(f64, NoteLine)> {
         at: clock::minutes(at).into(),
         what: what.into(),
         hint: hint.into(),
+        ..NoteLine::default()
+    };
+    let explained = |n: &Note| NoteLine {
+        why: n.help.why.into(),
+        how: n.help.how.into(),
+        ..line(n.at, &n.what, &n.hint)
     };
     let heading = NoteLine {
         heading: true,
@@ -1045,12 +1051,7 @@ fn note_lines(blend: &Blend) -> Vec<(f64, NoteLine)> {
         )
     };
     let mut lines = vec![(blend.start, heading)];
-    lines.extend(
-        blend
-            .notes
-            .iter()
-            .map(|n| (n.at, line(n.at, &n.what, &n.hint))),
-    );
+    lines.extend(blend.notes.iter().map(|n| (n.at, explained(n))));
     if blend.notes.is_empty() {
         let found: Vec<&str> = blend
             .facts

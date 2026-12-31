@@ -18,7 +18,7 @@ use segue_mixlog::Mix;
 use segue_player::Tracks;
 
 pub use measure::{Bass, Beats, Facts, Keys, Start, Tempo, Volume};
-pub use notes::{About, Note};
+pub use notes::{About, Help, Note};
 
 /// Both decks heard at once.
 #[derive(Clone, Debug, PartialEq)]

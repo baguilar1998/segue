@@ -349,6 +349,9 @@ fn a_recorded_mix_gets_notes_on_the_screen() {
     assert!(notes[0].contains("Alpha into Bravo"), "{notes:?}");
     let has = |words: &str| notes.iter().any(|n| n.contains(words));
     assert!(has("Both basslines played together for 8 s"), "{notes:?}");
+    // With why it matters and what to do.
+    assert!(has("sound muddy"), "{notes:?}");
+    assert!(has("Swap both as a phrase begins."), "{notes:?}");
     // The analysis may put the beats a little off.
     let behind = |ms: u32| {
         has(&format!(
