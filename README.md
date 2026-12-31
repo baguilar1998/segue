@@ -39,6 +39,8 @@ If you want to play or edit sets, use openDJ. Segue is for practice: exact repla
 
 No account, no cloud, no telemetry. Segue never uploads your music or your mixes. A saved mix contains no music, only the moves and a reference to your own files.
 
+The one exception is a file you ask for. **Export**, above the list of mixes, saves the chosen mix as a WAV file where you choose. That file contains the music itself, so keep it for yourself unless you have the rights to share it.
+
 ## How it's being built
 
 | Part | Choice |
@@ -82,7 +84,7 @@ The app isn't notarised, which means Apple hasn't checked it. A copy you built y
 - [ ] Usable decks with the DDJ-FLX4 (built and tried on a real one, still to try: hot cue pads)
 - [ ] Save, replay and take over (built, still to try: a real recording on the DDJ-FLX4)
 - [ ] Phrase map (shows sections, what plays in them and what to do next, and lets you correct a label, still to add: dragging a section's edges)
-- [ ] Set builder (joins two saved mixes on a shared track, still to add: phrase jumps, finding a whole set and export)
+- [ ] Set builder (joins two saved mixes on a shared track, and saves any mix as an audio file, still to add: phrase jumps and finding a whole set)
 - [ ] Measured coach (notes on beats, basslines, phrases, volume, tempo and keys, with why each matters and what to do, and what changed between two takes of a blend, still to add: effects left on)
 - [ ] Local AI explanations and video import
 

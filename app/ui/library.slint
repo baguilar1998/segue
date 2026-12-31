@@ -1,5 +1,6 @@
 import { ListView } from "std-widgets.slint";
-import { CompareLine, Hands, Line, MixLine, NoteLine, TakeLine, Takes, Theme } from "theme.slint";
+import { CompareLine, ExportNow, Hands, Line, MixLine, NoteLine, TakeLine, Takes, Theme } from "theme.slint";
+import { Exporter } from "export.slint";
 import { Choices, FocusRing, Key3D, Label, Pill, Press, Well } from "parts.slint";
 import { Empty, Heading, RowBack, Scrollbar, Table } from "table.slint";
 import { CompareTable, TakeTable } from "compare.slint";
@@ -404,6 +405,9 @@ export component Library inherits Rectangle {
     in property <int> note-count;
     in property <string> noted;
     in property <bool> measuring;
+    in property <ExportNow> export;
+    // Where the file is concerns the DJ wherever they are by then.
+    property <bool> exported: root.export.words != "" && (!root.export.running || exporter.visible);
     in property <[TakeLine]> takes;
     in property <Takes> looking;
     in property <[CompareLine]> compared;
@@ -566,11 +570,11 @@ export component Library inherits Rectangle {
         }
         Label {
             x: (root.tab == 0 ? field.x + field.width : tabs.width) + Theme.px(16);
-            width: (other.visible ? other.x : root.notes-open ? back.x : add.x) - self.x - Theme.px(16);
+            width: (other.visible ? other.x : root.notes-open ? back.x : root.tab == 1 ? exporter.x : add.x) - self.x - Theme.px(16);
             height: parent.height;
             property <bool> joining: root.tab == 1 && mix-table.joining >= 0;
-            text: self.joining ? "Now add the mix that comes next. It has to start with the track this one ends with." : root.notice != "" ? root.notice : root.compare-open ? root.looking.comparing : root.takes-open ? root.looking.title : root.notes-open ? "Notes on " + root.noted : root.summary;
-            color: self.joining || (root.notes-open && root.notice == "") ? Theme.ink : root.notice != "" ? Theme.coral : Theme.soft;
+            text: self.joining ? "Now add the mix that comes next. It has to start with the track this one ends with." : root.notice != "" ? root.notice : root.exported ? root.export.words : root.compare-open ? root.looking.comparing : root.takes-open ? root.looking.title : root.notes-open ? "Notes on " + root.noted : root.summary;
+            color: self.joining || ((root.notes-open || root.exported) && root.notice == "") ? Theme.ink : root.notice != "" ? Theme.coral : Theme.soft;
         }
         add := Pill {
             x: parent.width - self.width;
@@ -582,6 +586,13 @@ export component Library inherits Rectangle {
             text: "Add folder";
             label: "Add a folder of music";
             clicked => { Hands.add-folder(); }
+        }
+        exporter := Exporter {
+            x: parent.width - self.width;
+            height: parent.height;
+            visible: root.tab == 1 && !root.notes-open && (root.mix-count > 0 || root.export.running);
+            now: root.export;
+            mix: mix-table.chosen;
         }
         other := Pill {
             x: back.x - self.width - Theme.px(8);

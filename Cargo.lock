@@ -9025,6 +9025,7 @@ dependencies = [
  "segue-booth",
  "segue-coach",
  "segue-controllers",
+ "segue-export",
  "segue-library",
  "segue-mixes",
  "segue-mixlog",
@@ -9060,6 +9061,15 @@ name = "segue-controllers"
 version = "0.0.1"
 dependencies = [
  "midir",
+ "segue-mixlog",
+ "segue-player",
+]
+
+[[package]]
+name = "segue-export"
+version = "0.0.1"
+dependencies = [
+ "segue-joiner",
  "segue-mixlog",
  "segue-player",
 ]

@@ -1,5 +1,5 @@
 import {
-    CompareLine, DeckControls, DeckNow, Hands, Line, MixLine, MixerControls, Move, NoteLine, Pad, Part, ReplayNow, Shared, TakeLine, Takes, Theme, Tile, TrackText,
+    CompareLine, DeckControls, DeckNow, ExportNow, Hands, Line, MixLine, MixerControls, Move, NoteLine, Pad, Part, ReplayNow, Shared, TakeLine, Takes, Theme, Tile, TrackText,
 } from "theme.slint";
 import { Chevron, Label, Lamp, Pill, Press, Well } from "parts.slint";
 import { Outputs } from "outputs.slint";
@@ -63,6 +63,7 @@ export component DecksWindow inherits Window {
     in property <int> note-count;
     in property <string> noted;
     in property <bool> measuring;
+    in property <ExportNow> export;
     // Other takes of its blends, and one of those next to it.
     in property <[TakeLine]> takes;
     in property <Takes> looking;
@@ -373,6 +374,7 @@ export component DecksWindow inherits Window {
             note-count: root.note-count;
             noted: root.noted;
             measuring: root.measuring;
+            export: root.export;
             takes: root.takes;
             looking: root.looking;
             compared: root.compared;

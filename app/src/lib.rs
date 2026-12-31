@@ -2,6 +2,7 @@
 //! controller and the sound output.
 
 pub mod clock;
+pub mod export;
 pub mod pointer;
 pub mod screen;
 mod settings;

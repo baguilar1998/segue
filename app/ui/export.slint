@@ -1,0 +1,40 @@
+import { ExportNow, Hands, Theme } from "theme.slint";
+import { Pill } from "parts.slint";
+
+// Saves the chosen mix as an audio file. While that goes on, it shows how far
+// it is and calls it off.
+export component Exporter inherits Rectangle {
+    in property <ExportNow> now;
+    // The chosen mix, or -1.
+    in property <int> mix;
+    width: pill.width + (root.now.running ? line.width + Theme.px(14) : 0px);
+
+    line := Rectangle {
+        x: 0;
+        visible: root.now.running;
+        width: Theme.px(150);
+        height: Theme.px(6);
+        border-radius: self.height / 2;
+        background: Theme.well;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: #ffffff14;
+        Rectangle {
+            x: 0;
+            width: max(parent.height, parent.width * root.now.done);
+            border-radius: self.height / 2;
+            background: Theme.mint;
+        }
+    }
+    pill := Pill {
+        x: parent.width - self.width;
+        width: self.preferred-width;
+        height: parent.height;
+        side: Theme.px(16);
+        enabled: root.visible;
+        text: root.now.running ? "Cancel" : "Export";
+        label: root.now.running ? "Cancel the export" : "Export the chosen mix as an audio file";
+        clicked => {
+            if (root.now.running) { Hands.cancel-export(); } else { Hands.export-mix(root.mix); }
+        }
+    }
+}

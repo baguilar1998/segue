@@ -150,6 +150,10 @@ export struct MixLine { title: string, when: string, tracks: string, length: str
 // Something about a saved mix: a blend's heading, or what was noticed in it.
 export struct NoteLine { heading: bool, at: string, what: string, hint: string, why: string, how: string }
 
+// A mix being written to an audio file, or where the last one went. `done` is a
+// share.
+export struct ExportNow { words: string, running: bool, done: float }
+
 // A mix that has a blend in common with the one whose notes are open.
 export struct TakeLine { title: string, when: string, blends: string }
 
@@ -214,6 +218,9 @@ export global Hands {
     callback take-over();
     callback rename-mix(mix: int, title: string);
     callback join-mixes(first: int, second: int);
+    // Asks where to save it as an audio file.
+    callback export-mix(mix: int);
+    callback cancel-export();
     callback open-notes(mix: int);
     callback close-notes();
     // From just before what a line of the notes is about.
