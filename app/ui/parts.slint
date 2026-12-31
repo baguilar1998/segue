@@ -74,6 +74,7 @@ export component Press inherits Rectangle {
     in property <length> ring-away: 3px;
     out property <bool> down: touch.pressed;
     out property <bool> hover: touch.has-hover;
+    out property <bool> focused: keys.has-focus;
     callback clicked();
     // The end of a press, however it ends.
     callback let-go();

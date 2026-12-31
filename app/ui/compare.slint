@@ -1,0 +1,236 @@
+// Two takes of the same blends: choosing the other one, and both side by side.
+
+import { ScrollView } from "std-widgets.slint";
+import { CompareLine, Hands, TakeLine, Takes, Theme, Verdict } from "theme.slint";
+import { Label, Pill, Press } from "parts.slint";
+import { Empty, Heading, RowBack, Scrollbar, Table } from "table.slint";
+
+// The mixes that a mix can be compared with. A ListView would stop short of a
+// chosen row that is far away, and there are never too many rows for this.
+export component TakeTable inherits Table {
+    in property <[TakeLine]> takes;
+    in property <Takes> looking;
+    callback picked(row: int);
+    label: "Other takes";
+    waiting: true;
+    list-height: list.height;
+    entered(i) => { root.picked(i); }
+
+    property <length> compare-width: Theme.px(90);
+    property <length> compare-x: root.width - root.side - root.compare-width;
+    property <length> when-width: Theme.px(150);
+    property <length> when-x: root.compare-x - root.gap - root.when-width;
+    property <length> title-width: floor((root.when-x - root.side - 2 * root.gap) * 0.4 / 1px) * 1px;
+    property <length> blends-x: root.side + root.title-width + root.gap;
+
+    Rectangle {
+        y: 0;
+        height: root.head-height;
+        visible: root.count > 0;
+        Heading { x: root.side; height: parent.height; text: "Title"; }
+        Heading { x: root.blends-x; height: parent.height; text: "In both"; }
+        Heading { x: root.when-x; height: parent.height; text: "Recorded"; }
+    }
+    list := ScrollView {
+        y: root.head-height;
+        height: parent.height - self.y;
+        content-y <=> root.list-y;
+        content-width: self.width;
+        content-height: max(self.height, root.count * root.row-height);
+        vertical-scrollbar-policy: always-off;
+        horizontal-scrollbar-policy: always-off;
+        mouse-drag-pan-enabled: false;
+        for take[i] in root.takes: Rectangle {
+            y: i * root.row-height;
+            width: root.width;
+            height: root.row-height;
+            accessible-role: list-item;
+            accessible-label: take.title + ", " + take.when + ", " + take.blends;
+            accessible-item-selected: i == root.chosen;
+            accessible-action-default => { root.picked(i); }
+            RowBack {
+                chosen: i == root.chosen;
+                side: root.side;
+                mouse-cursor: pointer;
+                clicked => { root.chosen = i; root.picked(i); }
+            }
+            Label { x: root.side; width: root.title-width; height: parent.height; text: take.title; font-weight: 500; }
+            Label { x: root.blends-x; width: root.when-x - root.gap - self.x; height: parent.height; text: take.blends; color: Theme.soft; }
+            Label { x: root.when-x; width: root.when-width; height: parent.height; text: take.when; color: Theme.soft; }
+            Pill {
+                x: root.compare-x + root.compare-width - self.width;
+                width: min(self.preferred-width, root.compare-width);
+                height: Theme.px(26);
+                text: "Compare";
+                label: "Compare with " + take.title + ", " + take.when;
+                clicked => { root.chosen = i; root.picked(i); }
+            }
+        }
+    }
+    if root.count * root.row-height > list.height: Scrollbar {
+        x: parent.width - self.width;
+        y: root.head-height;
+        height: parent.height - self.y;
+        all: root.count * root.row-height;
+        page: list.height;
+        at: -root.list-y;
+        moved(at) => { root.list-y = -at; }
+    }
+    if root.count == 0: Empty {
+        y: root.head-height;
+        height: parent.height - self.y;
+        title: root.looking.looking ? "Looking for other takes" : "No other mix has a blend like this";
+        help: root.looking.help;
+    }
+}
+
+// What one take did, to hear it again.
+component Did inherits Press {
+    in property <string> at;
+    in property <string> text;
+    in property <bool> chosen;
+    in property <length> at-width;
+    radius: Theme.px(7);
+    Rectangle {
+        border-radius: root.radius;
+        background: root.down ? #1d2323 : root.hover || root.chosen ? #333c3c : transparent;
+    }
+    Path {
+        x: Theme.px(8);
+        width: Theme.px(7);
+        height: Theme.px(8);
+        viewbox-width: 7;
+        viewbox-height: 8;
+        fill: root.hover || root.chosen ? Theme.ink : Theme.faint;
+        commands: "M0 0L7 4L0 8Z";
+    }
+    Label {
+        accessible-role: none;
+        x: Theme.px(18);
+        width: root.at-width;
+        height: parent.height;
+        text: root.at;
+        color: Theme.soft;
+        horizontal-alignment: right;
+    }
+    Label {
+        accessible-role: none;
+        x: Theme.px(18) + root.at-width + Theme.px(12);
+        width: parent.width - self.x - Theme.px(8);
+        height: parent.height;
+        text: root.text;
+    }
+}
+
+export component CompareTable inherits Table {
+    in property <[CompareLine]> lines;
+    in property <Takes> looking;
+    label: "Comparison";
+    columns: 2;
+    list-height: list.height;
+    entered(i) => { Hands.replay-take(i, root.column); }
+
+    property <length> name-width: Theme.px(136);
+    property <length> change-width: Theme.px(104);
+    property <length> change-x: root.width - root.side - root.change-width;
+    property <length> older-x: root.side + root.name-width + root.gap;
+    property <length> did-width: floor((root.change-x - root.older-x - 2 * root.gap) / 2 / 1px) * 1px;
+    property <length> newer-x: root.older-x + root.did-width + root.gap;
+    property <length> at-width: Theme.px(44);
+    // In line with what the takes did.
+    property <length> inset: Theme.px(30) + root.at-width;
+    property <length> summary-x: root.side + (root.width - 2 * root.side) * 0.4;
+
+    Rectangle {
+        y: 0;
+        height: root.head-height;
+        Heading { x: root.side; height: parent.height; text: "Measured"; }
+        Heading { x: root.older-x + root.inset; width: root.did-width - root.inset; height: parent.height; text: "Older: " + root.looking.older; }
+        Heading { x: root.newer-x + root.inset; width: root.did-width - root.inset; height: parent.height; text: "Newer: " + root.looking.newer; }
+        Heading { x: root.change-x; height: parent.height; text: "Newer is"; }
+    }
+    list := ScrollView {
+        y: root.head-height;
+        height: parent.height - self.y;
+        content-y <=> root.list-y;
+        content-width: self.width;
+        content-height: max(self.height, root.count * root.row-height);
+        vertical-scrollbar-policy: always-off;
+        horizontal-scrollbar-policy: always-off;
+        mouse-drag-pan-enabled: false;
+        for line[i] in root.lines: Rectangle {
+            property <bool> measure: !line.heading && line.older != "";
+            y: i * root.row-height;
+            width: root.width;
+            height: root.row-height;
+            accessible-role: list-item;
+            accessible-label: line.name + (self.measure ? ". Older: " + line.older + ". Newer: " + line.newer : "") + (line.change != "" ? ". " + line.change : "");
+            accessible-item-selected: i == root.chosen;
+            accessible-action-default => { Hands.replay-take(i, 1); }
+            if line.heading: Rectangle { background: #141818; }
+            RowBack {
+                chosen: i == root.chosen;
+                side: root.side;
+                clicked => { root.chosen = i; }
+            }
+            Label {
+                x: root.side;
+                width: line.heading ? root.summary-x - root.gap - self.x : self.measure ? root.name-width : root.width - 2 * root.side;
+                height: parent.height;
+                property <bool> measure: !line.heading && line.older != "";
+                text: line.name;
+                color: line.heading ? Theme.ink : Theme.soft;
+                font-weight: line.heading ? 600 : 400;
+            }
+            if line.heading: Label {
+                x: root.summary-x;
+                width: root.width - root.side - self.x;
+                height: parent.height;
+                text: line.change;
+                font-weight: 500;
+                horizontal-alignment: right;
+            }
+            if self.measure: Did {
+                x: root.older-x;
+                y: Theme.px(2);
+                width: root.did-width;
+                height: parent.height - 2 * self.y;
+                at-width: root.at-width;
+                at: line.older-at;
+                text: line.older;
+                chosen: root.focused && i == root.chosen && root.column == 0;
+                label: "Replay the older take from " + line.older-at + ", " + line.name + ": " + line.older;
+                clicked => { root.chosen = i; Hands.replay-take(i, 0); }
+            }
+            if self.measure: Did {
+                x: root.newer-x;
+                y: Theme.px(2);
+                width: root.did-width;
+                height: parent.height - 2 * self.y;
+                at-width: root.at-width;
+                at: line.newer-at;
+                text: line.newer;
+                chosen: root.focused && i == root.chosen && root.column == 1;
+                label: "Replay the newer take from " + line.newer-at + ", " + line.name + ": " + line.newer;
+                clicked => { root.chosen = i; Hands.replay-take(i, 1); }
+            }
+            if self.measure: Label {
+                x: root.change-x;
+                width: root.change-width;
+                height: parent.height;
+                text: line.change;
+                color: line.verdict == Verdict.better ? Theme.mint : line.verdict == Verdict.worse ? Theme.coral : Theme.soft;
+                font-weight: line.verdict == Verdict.none ? 400 : 600;
+            }
+        }
+    }
+    if root.count * root.row-height > list.height: Scrollbar {
+        x: parent.width - self.width;
+        y: root.head-height;
+        height: parent.height - self.y;
+        all: root.count * root.row-height;
+        page: list.height;
+        at: -root.list-y;
+        moved(at) => { root.list-y = -at; }
+    }
+}

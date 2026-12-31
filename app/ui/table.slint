@@ -1,0 +1,115 @@
+// What the lists in the library are made of.
+
+import { Theme } from "theme.slint";
+import { FocusRing, Label, Well } from "parts.slint";
+
+// How far down a list is, and a way to get elsewhere quickly.
+export component Scrollbar inherits Rectangle {
+    in property <length> all;
+    in property <length> page;
+    in property <length> at;
+    callback moved(at: length);
+    property <length> run: root.height - Theme.px(8) - thumb.height;
+    property <length> grabbed;
+    width: Theme.px(12);
+    thumb := Rectangle {
+        x: Theme.px(3);
+        width: Theme.px(5);
+        border-radius: self.width / 2;
+        height: max(Theme.px(28), (root.height - Theme.px(8)) * root.page / root.all);
+        y: Theme.px(4) + root.run * clamp(root.at / max(1px, root.all - root.page), 0, 1);
+        background: touch.has-hover || touch.pressed ? #6d7977 : #3a4342;
+    }
+    function go(y: length) {
+        root.moved((root.all - root.page) * clamp((y - root.grabbed - Theme.px(4)) / root.run, 0, 1));
+    }
+    touch := TouchArea {
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                root.grabbed = self.mouse-y >= thumb.y && self.mouse-y <= thumb.y + thumb.height ? self.mouse-y - thumb.y : thumb.height / 2;
+                root.go(self.mouse-y);
+            }
+        }
+        moved => { if (self.pressed) { root.go(self.mouse-y); } }
+    }
+}
+
+export component Heading inherits Label {
+    color: Theme.soft;
+    font-size: Theme.small;
+}
+
+export component Empty inherits VerticalLayout {
+    in property <string> title;
+    in property <string> help;
+    alignment: center;
+    spacing: Theme.px(4);
+    Label { text: root.title; font-size: Theme.pt(16); font-weight: 600; horizontal-alignment: center; }
+    Label { text: root.help; color: Theme.soft; horizontal-alignment: center; }
+}
+
+// A list with headings, a chosen row and keys to move it.
+export component Table inherits Well {
+    in property <int> count;
+    in property <string> label;
+    in property <length> list-height;
+    in-out property <int> chosen: -1;
+    in-out property <length> list-y;
+    out property <length> head-height: Theme.px(28);
+    in property <length> row-height: Theme.px(32);
+    out property <length> side: Theme.px(16);
+    out property <length> gap: Theme.px(18);
+    callback entered(row: int);
+    callback renamed(row: int);
+    // For rows with more than one thing to choose, side by side.
+    in property <int> columns: 1;
+    out property <int> column: root.columns - 1;
+    // Its rows are still to come, so it takes the keyboard without any.
+    in property <bool> waiting;
+    out property <bool> focused: keys.has-focus;
+    public function take-focus() { keys.focus(); }
+    border-radius: Theme.px(14);
+    clip: true;
+
+    public function choose(row: int) {
+        if (root.count <= 0) { return; }
+        root.chosen = clamp(row, 0, root.count - 1);
+        // Before the window has a size there is no view to scroll.
+        if (root.list-height < root.row-height) { return; }
+        if (root.chosen * root.row-height < -root.list-y) {
+            root.list-y = -root.chosen * root.row-height;
+        } else if ((root.chosen + 1) * root.row-height > root.list-height - root.list-y) {
+            root.list-y = root.list-height - (root.chosen + 1) * root.row-height;
+        }
+    }
+
+    Rectangle { y: 0; height: root.head-height; background: #171b1b; }
+    keys := FocusScope {
+        y: root.head-height;
+        height: parent.height - self.y;
+        enabled: root.visible && (root.count > 0 || root.waiting);
+        focus-on-click: false;
+        accessible-role: AccessibleRole.list;
+        accessible-label: root.label;
+        key-pressed(e) => {
+            if (e.text == Key.DownArrow) { root.choose(root.chosen + 1); return accept; }
+            if (e.text == Key.UpArrow) { root.choose(root.chosen - 1); return accept; }
+            if (e.text == Key.LeftArrow && root.columns > 1) { root.column = max(0, root.column - 1); return accept; }
+            if (e.text == Key.RightArrow && root.columns > 1) { root.column = min(root.columns - 1, root.column + 1); return accept; }
+            if (e.text == Key.PageDown) { root.choose(root.chosen + 10); return accept; }
+            if (e.text == Key.PageUp) { root.choose(root.chosen - 10); return accept; }
+            if (e.text == Key.Return && root.chosen >= 0) { root.entered(root.chosen); return accept; }
+            if (e.text == Key.F2 && root.chosen >= 0) { root.renamed(root.chosen); return accept; }
+            reject
+        }
+    }
+    @children
+    FocusRing { shown: keys.has-focus; radius: Theme.px(14); away: -2px; }
+}
+
+export component RowBack inherits TouchArea {
+    in property <bool> chosen;
+    in property <length> side;
+    Rectangle { background: root.chosen ? #232a2a : root.has-hover ? #161a1a : transparent; }
+    Rectangle { y: parent.height - 1px; height: 1px; x: root.side; width: parent.width - 2 * self.x; background: #1b2020; }
+}

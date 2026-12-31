@@ -1,10 +1,13 @@
 use i_slint_backend_testing::{
     init_no_event_loop, mock_elapsed_time, AccessibleRole, ElementHandle,
 };
-use slint::platform::PointerEventButton;
+use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::LogicalPosition;
 
+use segue_coach::compare;
 use segue_mixlog::Value;
+
+use crate::takes::{Found, Take};
 
 use super::*;
 
@@ -403,6 +406,7 @@ fn notes_replay_the_mix_from_just_before() {
     let blend = |notes| Blend {
         from: "Night Bus".into(),
         to: "Glass Floor".into(),
+        sounds: Default::default(),
         start: 2.0,
         end: 90.0,
         facts: segue_coach::Facts {
@@ -472,6 +476,244 @@ fn notes_replay_the_mix_from_just_before() {
     show(&screen, &deck(), &Status::default());
     click(&screen, "Replay Warm-up");
     assert_eq!(asked.take(), [Request::Replay { mix: 0, from: 0.0 }]);
+}
+
+/// The first mix in the list, 7, with an older take, 4, and a newer one, 9.
+fn found(looking: bool) -> Found {
+    let blend = |start, together| Blend {
+        from: "Night Bus".into(),
+        to: "Glass Floor".into(),
+        sounds: ["1", "2"].map(String::from),
+        start,
+        end: start + 30.0,
+        facts: segue_coach::Facts {
+            bass: Some(segue_coach::Bass {
+                together,
+                longest: together,
+                at: start + 5.0,
+            }),
+            ..segue_coach::Facts::default()
+        },
+        notes: Vec::new(),
+    };
+    let own = [blend(20.0, 12.0)];
+    let take = |mix, comparison| {
+        Arc::new(Take {
+            mixes: [7, mix],
+            comparison,
+        })
+    };
+    Found {
+        mix: 7,
+        takes: vec![
+            take(9, compare(&own, &[blend(1.0, 0.0), blend(60.0, 0.0)])),
+            take(4, compare(&[blend(40.0, 0.0)], &own)),
+        ],
+        looking,
+        failed: 0,
+    }
+}
+
+#[test]
+fn a_take_is_compared_with_another_side_by_side() {
+    let (screen, asked) = screen();
+    screen.set_mixes(mixes());
+    screen.show_mixes();
+    screen.open_notes(0);
+    show(&screen, &deck(), &Status::default());
+    let count = |label: &str| {
+        let ui = &screen.0.ui;
+        let buttons = ElementHandle::find_by_accessible_label(ui, label);
+        let is_button = |e: &ElementHandle| e.accessible_role() == Some(AccessibleRole::Button);
+        buttons.filter(is_button).count()
+    };
+    screen.set_notes(7, Some(Arc::default()));
+    show(&screen, &deck(), &Status::default());
+    // Without a blend there is nothing to compare.
+    assert_eq!(count("Compare with another take"), 0);
+    screen.set_notes(7, Some(Arc::new(vec![own_blend()])));
+    show(&screen, &deck(), &Status::default());
+    asked.take();
+    click(&screen, "Compare with another take");
+    assert_eq!(asked.take(), [Request::Takes { mix: 0 }]);
+    assert!(screen.0.ui.get_looking().looking);
+
+    // What was found for another mix, asked for before.
+    screen.set_takes(Found {
+        mix: 4,
+        ..found(true)
+    });
+    assert_eq!(screen.takes(), [""; 0]);
+    screen.set_takes(found(true));
+    show(&screen, &deck(), &Status::default());
+    let both = "Night Bus into Glass Floor";
+    assert_eq!(
+        screen.takes(),
+        [
+            format!("Late one, Today, {both}"),
+            format!("Late one, Today, {both}")
+        ]
+    );
+
+    let title = |failed| {
+        screen.set_takes(Found {
+            failed,
+            ..found(false)
+        });
+        screen.0.ui.get_looking().title
+    };
+    assert_eq!(title(0), "Other takes of Warm-up");
+    assert_eq!(
+        title(2),
+        "Other takes of Warm-up. 2 mixes couldn't be checked"
+    );
+
+    // An older one goes on the left, whichever was opened first.
+    screen.open_take(1);
+    show(&screen, &deck(), &Status::default());
+    let looking = screen.0.ui.get_looking();
+    assert_eq!(looking.comparing, "Comparing Late one with Warm-up");
+    let lines = screen.comparison();
+    assert_eq!(
+        lines[..2],
+        [
+            format!("{both}. . . Basslines overlap longer"),
+            "Basslines. Never overlapped. Overlapped for 12 s. Worse".into(),
+        ]
+    );
+    assert_eq!(lines.len(), 9);
+    find(
+        &screen,
+        "Basslines. Older: Never overlapped. Newer: Overlapped for 12 s. Worse",
+    );
+    // More may be found while this is open.
+    screen.set_takes(found(false));
+    show(&screen, &deck(), &Status::default());
+    assert_eq!(screen.0.ui.get_looking().comparing, looking.comparing);
+
+    // Each side replays its own take, though the list has changed since.
+    let mut moved = mixes();
+    moved.reverse();
+    screen.set_mixes(moved);
+    show(&screen, &deck(), &Status::default());
+    asked.take();
+    click(
+        &screen,
+        "Replay the older take from 0:40, Basslines: Never overlapped",
+    );
+    click(
+        &screen,
+        "Replay the newer take from 0:25, Basslines: Overlapped for 12 s",
+    );
+    let replay = |mix, from| Request::Replay { mix, from };
+    assert_eq!(asked.take(), [replay(0, 36.0), replay(2, 21.0)]);
+
+    // One step back at a time, with the button or with Escape.
+    click(&screen, "Back to takes");
+    show(&screen, &deck(), &Status::default());
+    screen.open_take(0);
+    show(&screen, &deck(), &Status::default());
+    assert!(screen.comparison()[1].ends_with("Overlapped for 12 s. Never overlapped. Better"));
+    // The newer take has the blend once more, and that isn't from anywhere.
+    let last = screen.comparison().len() - 1;
+    assert!(screen.comparison()[last].starts_with("The newer take has 1 more blend"));
+    screen.replay_take(last, 1);
+    assert_eq!(asked.take(), []);
+    press(&screen, Key::Escape);
+    assert_eq!(count("Back to notes"), 1);
+    press(&screen, Key::Escape);
+    assert_eq!(asked.take(), [Request::StopTakes]);
+    assert_eq!(count("Back to mixes"), 1);
+    // It is too late for these.
+    screen.set_takes(found(false));
+    press(&screen, Key::Escape);
+    assert_eq!(count("Back to mixes"), 0);
+}
+
+#[test]
+fn the_last_line_of_a_comparison_comes_into_view() {
+    let (screen, _) = screen();
+    let size = slint::LogicalSize::new(1180.0, 740.0);
+    screen.window().set_size(size);
+    show(&screen, &deck(), &Status::default());
+    screen.set_mixes(mixes());
+    screen.show_mixes();
+    screen.open_notes(0);
+    screen.set_notes(7, Some(Arc::new(vec![own_blend()])));
+    screen.open_takes();
+    screen.set_takes(found(false));
+    screen.open_take(0);
+    show(&screen, &deck(), &Status::default());
+    let lines = screen.comparison().len() as i32;
+    for by in [1, lines - 1] {
+        screen.move_selection(by);
+        show(&screen, &deck(), &Status::default());
+    }
+    let last = "The newer take has 1 more blend like these, not compared";
+    let last = find(&screen, last);
+    let bottom = last.absolute_position().y + last.size().height;
+    // There is a margin of a few pixels under the list.
+    assert!((700.0..=732.0).contains(&bottom), "{bottom}");
+}
+
+#[test]
+fn takes_are_compared_with_the_keyboard_alone() {
+    let (screen, asked) = screen();
+    screen.set_mixes(mixes());
+    screen.show_mixes();
+    screen.open_notes(0);
+    screen.set_notes(7, Some(Arc::new(vec![own_blend()])));
+    show(&screen, &deck(), &Status::default());
+    asked.take();
+    // Backwards from the decks: a button on each of the two notes, their list
+    // and the way back.
+    for _ in 0..5 {
+        press(&screen, Key::Backtab);
+    }
+    press(&screen, Key::Return);
+    assert_eq!(asked.take(), [Request::Takes { mix: 0 }]);
+    screen.set_takes(found(false));
+    show(&screen, &deck(), &Status::default());
+    press(&screen, Key::DownArrow);
+    press(&screen, Key::DownArrow);
+    press(&screen, Key::Return);
+    assert_eq!(screen.comparison().len(), 9);
+    show(&screen, &deck(), &Status::default());
+    asked.take();
+    // The second line, on the newer side and then the older.
+    for key in [
+        Key::DownArrow,
+        Key::DownArrow,
+        Key::Return,
+        Key::LeftArrow,
+        Key::Return,
+    ] {
+        press(&screen, key);
+    }
+    let replay = |mix, from| Request::Replay { mix, from };
+    assert_eq!(asked.take(), [replay(0, 21.0), replay(2, 36.0)]);
+}
+
+/// A blend to have notes on.
+fn own_blend() -> Blend {
+    Blend {
+        from: "Night Bus".into(),
+        to: "Glass Floor".into(),
+        sounds: Default::default(),
+        start: 20.0,
+        end: 50.0,
+        facts: segue_coach::Facts::default(),
+        notes: Vec::new(),
+    }
+}
+
+fn press(screen: &Screen, key: Key) {
+    let text: SharedString = key.into();
+    let window = screen.window();
+    window.dispatch_event(WindowEvent::WindowActiveChanged(true));
+    window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    window.dispatch_event(WindowEvent::KeyReleased { text });
+    mock_elapsed_time(Duration::from_millis(1));
 }
 
 #[test]

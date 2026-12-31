@@ -8,6 +8,7 @@ mod settings;
 pub mod steady;
 pub mod studio;
 mod suggest;
+pub mod takes;
 pub mod wave;
 
 use std::cell::RefCell;
@@ -33,9 +34,6 @@ pub fn frame(studio: &RefCell<Studio>, screen: &Screen) {
     if let Some(mixes) = changes.mixes {
         screen.set_mixes(mixes);
     }
-    for (mix, blends) in changes.notes {
-        screen.set_notes(mix, blends);
-    }
     for (deck, track) in changes.tracks {
         screen.set_track(deck, track);
     }
@@ -46,5 +44,11 @@ pub fn frame(studio: &RefCell<Studio>, screen: &Screen) {
     let status = now.status();
     // The screen may ask for something as it changes.
     drop(now);
+    for (mix, blends) in changes.notes {
+        screen.set_notes(mix, blends);
+    }
+    if let Some(found) = changes.takes {
+        screen.set_takes(found);
+    }
     screen.update(&decks, &mixer, &status);
 }

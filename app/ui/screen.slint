@@ -1,5 +1,5 @@
 import {
-    DeckControls, DeckNow, Hands, Line, MixLine, MixerControls, Move, NoteLine, Pad, Part, ReplayNow, Shared, Theme, Tile, TrackText,
+    CompareLine, DeckControls, DeckNow, Hands, Line, MixLine, MixerControls, Move, NoteLine, Pad, Part, ReplayNow, Shared, TakeLine, Takes, Theme, Tile, TrackText,
 } from "theme.slint";
 import { Chevron, Label, Lamp, Pill, Press, Well } from "parts.slint";
 import { Outputs } from "outputs.slint";
@@ -63,6 +63,10 @@ export component DecksWindow inherits Window {
     in property <int> note-count;
     in property <string> noted;
     in property <bool> measuring;
+    // Other takes of its blends, and one of those next to it.
+    in property <[TakeLine]> takes;
+    in property <Takes> looking;
+    in property <[CompareLine]> compared;
     in property <ReplayNow> replay;
     in property <string> busy;
     in property <string> summary;
@@ -81,6 +85,8 @@ export component DecksWindow inherits Window {
     public function move-selection(by: int) { library.move-selection(by); }
     public function open-notes(mix: int) { library.open-notes(mix); }
     public function close-notes() { library.close-notes(); }
+    public function open-takes() { library.open-takes(); }
+    public function open-take(row: int) { library.open-take(row); }
     public function list-to-top() { library.to-top(); }
     // If it is open for this deck.
     public function close-section(deck: int) { if (labels.deck == deck) { labels.close(); } }
@@ -116,7 +122,7 @@ export component DecksWindow inherits Window {
                 return accept;
             }
             if (e.text == Key.Escape && library.notes-open) {
-                library.close-notes();
+                library.back();
                 return accept;
             }
             if (e.text == " " && !library.typing) {
@@ -367,6 +373,9 @@ export component DecksWindow inherits Window {
             note-count: root.note-count;
             noted: root.noted;
             measuring: root.measuring;
+            takes: root.takes;
+            looking: root.looking;
+            compared: root.compared;
             done-typing => { keys.focus(); }
             summary: root.summary;
             notice: root.notice;

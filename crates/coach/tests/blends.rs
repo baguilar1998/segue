@@ -6,7 +6,7 @@ use std::sync::atomic::AtomicBool;
 use opendj_engine::analysis::WaveformMaker;
 use opendj_engine::track::{Marker, MarkerKind, WAVEFORM_RATE};
 use opendj_engine::{Audio, Source, Track};
-use segue_coach::{listen, About, Blend};
+use segue_coach::{compare, listen, About, Blend, Change, Comparison, Measure};
 use segue_library::{measured_sections, Section};
 use segue_mixlog::{write_line, Control::*, Mix};
 use segue_player::demo::Script;
@@ -597,4 +597,144 @@ fn decks_are_heard_where_they_say_they_are() {
             "{key_lock} {tempo}: {this} {plain}"
         );
     }
+}
+
+/// How each measure changed in the only blend two takes share.
+fn changes(found: &Comparison) -> Vec<(Measure, Change)> {
+    assert_eq!(found.blends.len(), 1, "{found:#?}");
+    let rows = found.blends[0].rows.iter();
+    rows.map(|r| (r.measure, r.change))
+        .filter(|r| r.1 != Change::Same)
+        .collect()
+}
+
+/// A take of the first pair: the second starts from its bass, `late` seconds
+/// off the beat, and its low knob comes up at `swap` seconds.
+fn take(c: &Crate, late: f64, swap: f64) -> Vec<Blend> {
+    let mut s = first(&c.ids);
+    s.deck(0.03, 2, Volume, 1.0);
+    s.deck(0.03, 2, Seek, 16.1 - late);
+    s.deck(0.04, 2, EqLow, 0.0);
+    s.deck(AT + 8.0, 2, Play, 1.0);
+    s.deck(AT + swap, 2, EqLow, 0.5);
+    s.deck(AT + 26.0, 1, Play, 0.0);
+    hear(c, s, 29.0)
+}
+
+#[test]
+fn a_second_take_is_compared_with_the_first() {
+    let c = pair();
+    // Both basslines for 6 seconds, then for 14.
+    let (older, newer) = (take(&c, 0.060, 18.0), take(&c, 0.0, 10.0));
+    let found = compare(&older, &newer);
+    let better = (Measure::Beats, Change::Better);
+    let worse = (Measure::Basslines, Change::Worse);
+    assert_eq!(changes(&found), [better, worse], "{found:#?}");
+    let blend = &found.blends[0];
+    assert_eq!(blend.summary, "Beats closer, basslines overlap longer");
+    let [beats, bass] = [&blend.rows[0], &blend.rows[1]];
+    let was: u32 = beats.did[0].split(' ').next().unwrap().parse().unwrap();
+    assert!((52..=68).contains(&was), "{beats:?}");
+    assert_eq!(bass.did, ["Overlapped for 6 s", "Overlapped for 14 s"]);
+    assert!((bass.at[0] - 17.6).abs() < 0.3, "{bass:?}");
+    assert!((bass.at[1] - 9.6).abs() < 0.3, "{bass:?}");
+    // And the other way round.
+    let back = compare(&newer, &older);
+    assert_eq!(
+        back.blends[0].summary,
+        "Beats further apart, basslines overlap less"
+    );
+
+    // The same moves again change nothing.
+    let same = compare(&older, &take(&c, 0.060, 18.0));
+    assert_eq!(changes(&same), []);
+    assert_eq!(same.blends[0].summary, "About the same");
+    // Nor do ones that are too near to tell apart, though they do differ.
+    let near = compare(&older, &take(&c, 0.050, 17.0));
+    assert_eq!(changes(&near), []);
+    assert_ne!(near.blends[0].rows, same.blends[0].rows);
+}
+
+#[test]
+fn a_dip_that_was_fixed_is_better() {
+    let c = pack(vec![
+        track("Night Bus", 120.0, "8A", 1.0, &[DRUMS; 4]),
+        track("Glass Floor", 120.0, "8A", 0.98, &[DRUMS; 4]),
+    ]);
+    let take = |low: f64| {
+        let mut s = first(&c.ids);
+        s.deck(AT + 8.0, 2, Play, 1.0);
+        s.sweep(Some(1), Volume, (10.0, 13.0), (1.0, low));
+        s.sweep(Some(2), Volume, (10.0, 11.0), (0.0, low));
+        s.sweep(Some(2), Volume, (16.0, 18.0), (low, 1.0));
+        s.sweep(Some(1), Volume, (18.0, 20.0), (low, 0.0));
+        hear(&c, s, 28.0)
+    };
+    let found = compare(&take(0.15), &take(0.7));
+    assert_eq!(
+        changes(&found),
+        [(Measure::Dip, Change::Better)],
+        "{found:#?}"
+    );
+    assert_eq!(found.blends[0].summary, "Smaller volume dip");
+}
+
+#[test]
+fn what_one_take_has_no_measure_of_is_left_open() {
+    let c = pair();
+    // Far too fast for its beats to line up with anything.
+    let mut s = first(&c.ids);
+    s.deck(0.03, 2, Volume, 1.0);
+    s.deck(0.03, 2, Tempo, 1.2);
+    s.deck(AT + 24.0, 2, Play, 1.0);
+    s.deck(AT + 32.0, 1, Play, 0.0);
+    let far = hear(&c, s, 35.0);
+    let found = compare(&far, &take(&c, 0.0, 26.0));
+    let open: Vec<_> = changes(&found)
+        .into_iter()
+        .filter(|c| c.1 == Change::Unknown)
+        .map(|c| c.0)
+        .collect();
+    assert!(open.contains(&Measure::Beats), "{found:#?}");
+    assert!(open.contains(&Measure::Start), "{found:#?}");
+    assert!(changes(&found).contains(&(Measure::Tempos, Change::Better)));
+}
+
+#[test]
+fn takes_without_a_blend_in_common_have_nothing_to_compare() {
+    let one = pair();
+    // The same titles, but the second sounds different.
+    let other = pack(vec![
+        track(
+            "Night Bus",
+            120.0,
+            "8A",
+            1.0,
+            &[BASS, BASS, BASS, DRUMS, DRUMS],
+        ),
+        track(
+            "Glass Floor",
+            120.0,
+            "9A",
+            0.9,
+            &[DRUMS, BASS, BASS, BASS, BASS],
+        ),
+    ]);
+    let (a, b) = (take(&one, 0.0, 18.0), take(&other, 0.0, 18.0));
+    assert_eq!((a.len(), b.len()), (1, 1));
+    assert_eq!(compare(&a, &b), Comparison::default());
+    // Another name for the same sound is no other track.
+    let mut renamed = track(
+        "Night Bus 2",
+        120.0,
+        "8A",
+        1.0,
+        &[BASS, BASS, BASS, DRUMS, DRUMS],
+    );
+    renamed.artist = "Somebody".into();
+    let mut c = pair();
+    c.ids[0] = c.tracks.add(renamed).unwrap();
+    let c = take(&c, 0.0, 18.0);
+    assert_eq!(c[0].from, "Night Bus 2");
+    assert_eq!(compare(&a, &c).blends.len(), 1);
 }
