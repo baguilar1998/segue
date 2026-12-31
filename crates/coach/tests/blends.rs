@@ -7,9 +7,10 @@ use opendj_engine::analysis::WaveformMaker;
 use opendj_engine::track::{Marker, MarkerKind, WAVEFORM_RATE};
 use opendj_engine::{Audio, Source, Track};
 use segue_coach::{listen, About, Blend};
+use segue_library::{measured_sections, Section};
 use segue_mixlog::{write_line, Control::*, Mix};
 use segue_player::demo::Script;
-use segue_player::{record, Tracks, Walk};
+use segue_player::{record, OnDeck, Tracks, Walk};
 
 const RATE: u32 = 44_100;
 /// Every section of a made-up track, in bars.
@@ -137,9 +138,15 @@ fn play(tracks: &Tracks, script: Script, to: f64) -> (Mix, u64, u64) {
     (mix, frames(0.5) + 17, frames(to) - 5)
 }
 
+/// Sections that nobody has corrected.
+fn measured(on: &OnDeck) -> Result<Vec<Section>, String> {
+    Ok(measured_sections(&on.track))
+}
+
 fn hear(from: &Crate, script: Script, to: f64) -> Vec<Blend> {
     let (mix, start, end) = play(&from.tracks, script, to);
-    listen(&mix, start, end, &from.tracks, &AtomicBool::new(false)).unwrap()
+    let stop = AtomicBool::new(false);
+    listen(&mix, start, end, &from.tracks, measured, &stop).unwrap()
 }
 
 fn only(mut blends: Vec<Blend>) -> Blend {
@@ -532,7 +539,16 @@ fn only_two_decks_heard_together_are_a_blend() {
     s.deck(6.0, 2, Volume, 1.0);
     s.deck(6.5, 1, Play, 0.0);
     let (mix, start, end) = play(&c.tracks, s, 8.0);
-    let go = |stop| listen(&mix, start, end, &c.tracks, &AtomicBool::new(stop));
+    let go = |stop| {
+        listen(
+            &mix,
+            start,
+            end,
+            &c.tracks,
+            measured,
+            &AtomicBool::new(stop),
+        )
+    };
     assert_eq!(go(false).unwrap(), []);
     assert_eq!(go(true).unwrap_err(), "Stopped");
 }

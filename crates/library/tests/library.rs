@@ -13,7 +13,9 @@ use lofty::prelude::*;
 use lofty::tag::{Tag, TagType};
 use opendj_engine::Track;
 use rusqlite::Connection;
-use segue_library::{Column, Entry, Error, Library, Sort, Summary, HOT_CUES};
+use segue_library::{
+    measured_sections, Column, Entry, Error, Library, Section, Sort, Summary, HOT_CUES,
+};
 use segue_player::{fingerprint, wav};
 use tempfile::TempDir;
 
@@ -856,7 +858,7 @@ fn it_hears_what_plays_in_each_section() {
             m
         })
         .collect();
-    let heard: Vec<_> = segue_library::sections(&track)
+    let heard: Vec<_> = measured_sections(&track)
         .iter()
         .map(|s| [s.drums, s.bass, s.melody])
         .collect();
@@ -865,7 +867,7 @@ fn it_hears_what_plays_in_each_section() {
     // One long phrase is cut where something comes in or drops out.
     track.info.markers.truncate(1);
     track.info.markers[0].end = Some(track.duration);
-    let cut = segue_library::sections(&track);
+    let cut = measured_sections(&track);
     assert_eq!(cut.len(), parts.len());
     for (n, (s, plays)) in cut.iter().zip(parts).enumerate() {
         assert_eq!([s.drums, s.bass, s.melody], plays);
@@ -873,11 +875,145 @@ fn it_hears_what_plays_in_each_section() {
     }
 
     track.info.markers.clear();
-    let unnamed = segue_library::sections(&track);
+    let unnamed = measured_sections(&track);
     assert_eq!(unnamed.len(), parts.len());
     assert!(unnamed.iter().all(|s| s.name.is_empty()));
 
     // Without beats there are no bars to listen to.
     track.bpm = 0.0;
-    assert!(segue_library::sections(&track).is_empty());
+    assert!(measured_sections(&track).is_empty());
+}
+
+fn labels(sections: &[Section]) -> Vec<(&str, [bool; 3], bool)> {
+    let label = |s: &Section| [s.drums, s.bass, s.melody];
+    let all = sections.iter();
+    all.map(|s| (s.name.as_str(), label(s), s.corrected))
+        .collect()
+}
+
+#[test]
+fn a_corrected_section_wins_over_the_measurement() {
+    const DRUMS: [bool; 3] = [true, false, false];
+    const BASS: [bool; 3] = [true, true, false];
+    let mut s = Setup::new();
+    save(&s.at("one.wav"), &song_of(&[DRUMS, BASS, DRUMS]));
+    s.scan();
+    let id = s.named("one").id;
+    s.lib.load(id).unwrap();
+    let phrases = |text: &str| {
+        let changed = s
+            .database()
+            .execute("UPDATE analyses SET phrases = ?1", [text]);
+        assert_eq!(changed.unwrap(), 1);
+    };
+    phrases("0:Intro 32:Drop 64:Outro");
+    let (audio, track) = s.lib.load(id).unwrap();
+    let measured = measured_sections(&track);
+    assert_eq!(s.lib.sections(&audio, &track).unwrap(), measured);
+    let plain = [
+        ("Intro", DRUMS, false),
+        ("Drop", BASS, false),
+        ("Outro", DRUMS, false),
+    ];
+    assert_eq!(labels(&measured), plain);
+
+    // The bass was only a deep kick.
+    let mine = Section {
+        name: "Build".into(),
+        bass: false,
+        ..measured[1].clone()
+    };
+    s.lib.correct(&audio, &track, &mine).unwrap();
+    let corrected = [
+        ("Intro", DRUMS, false),
+        ("Build", DRUMS, true),
+        ("Outro", DRUMS, false),
+    ];
+    let now = s.lib.sections(&audio, &track).unwrap();
+    assert_eq!(labels(&now), corrected);
+    assert_eq!(
+        (now[1].start, now[1].end),
+        (measured[1].start, measured[1].end)
+    );
+
+    // Another analysis puts the edges elsewhere and calls it something else.
+    phrases("0:Verse 40:Chorus 64.5:Outro");
+    let (_, again) = s.lib.load(id).unwrap();
+    let now = s.lib.sections(&audio, &again).unwrap();
+    let edges: Vec<_> = now.iter().map(|s| (s.start, s.end)).collect();
+    let names: Vec<_> = now.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["Verse", "Build", "Outro"], "{now:?}");
+    // The half second left of the old edge isn't a section of its own.
+    let end = again.duration;
+    assert_eq!(edges, [(0.0, 32.0), (32.0, 64.5), (64.5, end)]);
+    phrases("0:Intro 32:Drop 64:Outro");
+    // So does one that starts from nothing.
+    s.database().execute("DELETE FROM analyses", []).unwrap();
+    let (_, fresh) = s.lib.load(id).unwrap();
+    let now = s.lib.sections(&audio, &fresh).unwrap();
+    let there = now
+        .iter()
+        .find(|s| s.start <= 40.0 && 40.0 < s.end)
+        .unwrap();
+    assert_eq!(labels(std::slice::from_ref(there)), corrected[1..2]);
+
+    // The same music under another name, in a library opened again.
+    let folder = s.dir.path().join("library");
+    s.lib = Library::open(&folder).unwrap();
+    fs::copy(s.at("one.wav"), s.at("two.wav")).unwrap();
+    s.scan();
+    let (same, copy) = s.lib.load(s.named("two").id).unwrap();
+    assert_eq!(same, audio);
+    let copied = s.lib.sections(&same, &copy).unwrap();
+    assert!(copied.iter().any(|s| s.corrected && s.name == "Build"));
+    assert_eq!(labels(&s.lib.sections(&same, &track).unwrap()), corrected);
+
+    s.lib.undo_correction(&audio, mine.start, mine.end).unwrap();
+    assert_eq!(s.lib.sections(&audio, &track).unwrap(), measured);
+
+    // Setting it back by hand leaves nothing to undo.
+    s.lib.correct(&audio, &track, &mine).unwrap();
+    let back = Section {
+        corrected: true,
+        ..measured[1].clone()
+    };
+    s.lib.correct(&audio, &track, &back).unwrap();
+    assert_eq!(s.lib.sections(&audio, &track).unwrap(), measured);
+
+    for (start, end) in [(5.0, 5.0), (-1.0, 5.0), (0.0, f64::NAN)] {
+        let bad = Section {
+            start,
+            end,
+            ..mine.clone()
+        };
+        let refused = s.lib.correct(&audio, &track, &bad);
+        assert!(matches!(refused, Err(Error::BadSection)), "{start} {end}");
+    }
+}
+
+#[test]
+fn a_library_from_before_corrections_keeps_what_it_has() {
+    let mut s = Setup::new();
+    tone(&s.at("a.wav"), 200.0);
+    s.scan();
+    let id = s.named("a").id;
+    s.lib.set_hot_cues(id, cues(&[(2, 0.75)])).unwrap();
+    let before = s.all();
+    // As the first version left it.
+    let db = s.database();
+    db.execute("DROP TABLE corrections", []).unwrap();
+    db.pragma_update(None, "user_version", 1).unwrap();
+    drop(db);
+    s.lib = Library::open(&s.dir.path().join("library")).unwrap();
+    assert_eq!(s.all(), before);
+    let (audio, track) = s.lib.load(id).unwrap();
+    assert_eq!(cues_of(&track), [(2, 0.75)]);
+    let mine = Section {
+        end: 1.5,
+        name: "Drop".into(),
+        ..Section::default()
+    };
+    s.lib.correct(&audio, &track, &mine).unwrap();
+    let kept = s.lib.sections(&audio, &track).unwrap();
+    assert!(kept.iter().any(|s| s.corrected && s.name == "Drop"));
 }

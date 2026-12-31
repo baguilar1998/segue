@@ -31,7 +31,7 @@ mod ui {
 
 use ui::{
     DeckControls, DeckNow, DecksWindow, Hands, Line, MixLine, MixerControls, Move, NoteLine, Pad,
-    Part, ReplayNow, Shared, Theme, Tile, TrackText,
+    Part, Plays, ReplayNow, Shared, Theme, Tile, TrackText,
 };
 
 /// Beat effects: the log's names and what the screen calls them.
@@ -115,6 +115,18 @@ pub enum Request {
     /// [`Screen::set_notes`] shows the result.
     Notes {
         mix: usize,
+    },
+    /// Keep this label for a section of the track on a deck. Its times are the
+    /// ones it has in [`TrackInfo::sections`].
+    Correct {
+        deck: u8,
+        section: Section,
+    },
+    /// Go back to what was measured between these times, in seconds.
+    UndoCorrection {
+        deck: u8,
+        start: f64,
+        end: f64,
     },
 }
 
@@ -346,6 +358,7 @@ impl Screen {
         ui.set_notes(inner.notes.clone().into());
         ui.set_effects(names(EFFECTS.iter().map(|(_, name)| *name)));
         ui.set_loop_sizes(names(LOOPS.iter().map(|(_, name)| *name)));
+        ui.set_section_names(names(segue_library::SECTION_NAMES.into_iter()));
         inner.show_summary();
         inner.listen();
         Ok(Self(inner))
@@ -366,17 +379,32 @@ impl Screen {
                     key: t.key.as_str().into(),
                 }),
         );
-        let parts = track.as_deref().map_or(Vec::new(), parts);
-        let parts = ModelRc::from(parts.as_slice());
-        match i {
-            0 => inner.ui.set_parts_one(parts),
-            _ => inner.ui.set_parts_two(parts),
-        }
+        inner.ui.invoke_close_section(deck.into());
+        inner.show_parts(i, track.as_deref().map_or(Vec::new(), parts));
         let mut side = inner.sides[i].borrow_mut();
         side.track = track;
         side.steady = Steady::default();
         side.zoom = None;
         side.overview = (0, 0);
+    }
+
+    /// Shows other section labels for the track on a deck, counting from 1.
+    pub fn set_sections(&self, deck: u8, sections: Vec<Section>) {
+        let Some(i) = index(deck) else { return };
+        let inner = &self.0;
+        let mut side = inner.sides[i].borrow_mut();
+        let Some(track) = side.track.as_mut().map(Arc::make_mut) else {
+            return;
+        };
+        let moved = track.sections.len() != sections.len();
+        track.sections = sections;
+        let parts = parts(track);
+        drop(side);
+        if moved {
+            // The open one may be somewhere else in the list now.
+            inner.ui.invoke_close_section(deck.into());
+        }
+        inner.show_parts(i, parts);
     }
 
     /// Fills the library.
@@ -512,6 +540,11 @@ impl Screen {
     pub fn window(&self) -> &slint::Window {
         self.0.ui.window()
     }
+
+    /// Everything in the window, for tests to find things in and click.
+    pub fn elements(&self) -> &impl ComponentHandle {
+        &self.0.ui
+    }
 }
 
 impl Inner {
@@ -631,6 +664,25 @@ impl Inner {
                 .and_then(|s| Some(s.borrow().track.as_ref()?.duration));
             if let Some(length) = length {
                 me.act(Some(deck), Control::Seek, f64::from(share) * length);
+            }
+        });
+        on!(on_name_section, |me, deck, section, name| {
+            if let Some(name) = segue_library::SECTION_NAMES.get(name as usize) {
+                me.correct(deck, section, |s| s.name = (*name).into());
+            }
+        });
+        on!(on_section_plays, |me, deck, section, what, on| {
+            me.correct(deck, section, |s| match what {
+                Plays::Drums => s.drums = on,
+                Plays::Bass => s.bass = on,
+                Plays::Melody => s.melody = on,
+            });
+        });
+        on!(on_undo_section, |me, deck, section| {
+            if let Some(Section { start, end, .. }) = me.section(deck, section) {
+                let deck = deck as u8;
+                me.ask(Request::UndoCorrection { deck, start, end });
+                me.ask_for_notes_again();
             }
         });
         on!(on_jog_down, |me, deck, x, y| {
@@ -783,6 +835,40 @@ impl Inner {
         self.act(Some(deck), control, tidy(value as f32));
     }
 
+    /// A section of the track on a deck, by its place in the list.
+    fn section(&self, deck: i32, section: i32) -> Option<Section> {
+        let side = self.side(deck)?.borrow();
+        let sections = &side.track.as_ref()?.sections;
+        sections.get(usize::try_from(section).ok()?).cloned()
+    }
+
+    fn correct(&self, deck: i32, section: i32, change: impl FnOnce(&mut Section)) {
+        if let Some(mut section) = self.section(deck, section) {
+            change(&mut section);
+            let deck = deck as u8;
+            self.ask(Request::Correct { deck, section });
+            self.ask_for_notes_again();
+        }
+    }
+
+    /// The notes that are open may say something else once a section has
+    /// another label. The old ones stay until the new ones are ready.
+    fn ask_for_notes_again(&self) {
+        let id = self.noted.borrow().as_ref().map(|n| n.0);
+        let mix = id.and_then(|id| self.mixes.borrow().iter().position(|m| m.id == id));
+        if let Some(mix) = mix {
+            self.ask(Request::Notes { mix });
+        }
+    }
+
+    fn show_parts(&self, i: usize, parts: Vec<Part>) {
+        let parts = ModelRc::from(parts.as_slice());
+        match i {
+            0 => self.ui.set_parts_one(parts),
+            _ => self.ui.set_parts_two(parts),
+        }
+    }
+
     fn load(&self, deck: u8, row: usize) {
         let Some(i) = index(deck) else { return };
         if self.ui.get_replay().on {
@@ -892,6 +978,9 @@ impl Inner {
                 }),
             );
         }
+        // A section starts with the pixel it is drawn on.
+        let now = at + 0.5 / zoom.per_second;
+        let begun = track.sections.partition_point(|s| s.start <= now);
         let looping = view.looping.filter(|(a, b)| b > a);
         let (from, to) = looping.unwrap_or_default();
         self.now.set(
@@ -904,6 +993,7 @@ impl Inner {
                 played: (at / length).clamp(0.0, 1.0) as f32,
                 lamps: lamps(view.level, METER),
                 offset: (offset as f64 / real) as f32,
+                section: begun as i32 - 1,
                 loop_start: along(from),
                 loop_width: along(to) - along(from),
                 per_second: (zoom.per_second / real) as f32,
@@ -1091,7 +1181,16 @@ fn parts(track: &TrackInfo) -> Vec<Part> {
             share: ((s.end - s.start) / length) as f32,
             fullness: i32::from(s.drums) + i32::from(s.bass) + i32::from(s.melody),
             name: s.name.as_str().into(),
+            named: segue_library::SECTION_NAMES
+                .iter()
+                .position(|n| *n == s.name)
+                .map_or(-1, |n| n as i32),
             playing: playing.into(),
+            drums: s.drums,
+            bass: s.bass,
+            melody: s.melody,
+            when: format!("{} to {}", clock::minutes(s.start), clock::minutes(s.end)).into(),
+            corrected: s.corrected,
         }
     };
     track.sections.iter().map(part).collect()

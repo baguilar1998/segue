@@ -507,7 +507,7 @@ fn sections_say_what_plays_in_them() {
         name: name.into(),
         drums: true,
         bass,
-        melody: false,
+        ..Section::default()
     };
     track.sections = vec![
         section(0.0, 50.0, "Intro", false),
@@ -532,7 +532,7 @@ fn suggestions_show_until_a_replay_starts() {
         name: "Drop".into(),
         drums: true,
         bass,
-        melody: false,
+        ..Section::default()
     };
     song.sections = vec![section(0.0, 160.0, true), section(160.0, 200.0, false)];
     let song = Arc::new(song);
@@ -600,4 +600,183 @@ fn double_clicked_tracks_go_where_nothing_plays() {
     assert_eq!(free_deck([paused, paused]), Some(1));
     assert_eq!(free_deck([playing, paused]), Some(2));
     assert_eq!(free_deck([playing, playing]), None);
+}
+
+fn songs_with_sections() -> Arc<TrackInfo> {
+    let section = |start, end, name: &str, bass| Section {
+        start,
+        end,
+        name: name.into(),
+        drums: true,
+        bass,
+        ..Section::default()
+    };
+    Arc::new(TrackInfo {
+        sections: vec![
+            section(0.0, 50.0, "Intro", false),
+            section(50.0, 150.0, "Drop", true),
+            section(150.0, 200.0, "", false),
+        ],
+        ..(*track()).clone()
+    })
+}
+
+/// Whether the panel that corrects a section is open.
+fn correcting(screen: &Screen) -> bool {
+    ElementHandle::find_by_accessible_label(&screen.0.ui, "Call it Drop").count() > 0
+}
+
+#[test]
+fn a_section_is_corrected_from_its_label() {
+    let (screen, asked) = screen();
+    let song = songs_with_sections();
+    screen.set_track(1, Some(song.clone()));
+    let at = |seconds| DeckView { seconds, ..deck() };
+    let look = |seconds| {
+        // The first settles the sizes.
+        show(&screen, &at(seconds), &Status::default());
+        show(&screen, &at(seconds), &Status::default());
+    };
+    look(60.0);
+    click(
+        &screen,
+        "Deck 1 section: Drop, Drums and bass. Click to correct.",
+    );
+    assert_eq!(asked.take(), [], "opening it doesn't seek");
+    assert!(correcting(&screen));
+    find(&screen, "Correct the section from 0:50 to 2:30 on deck 1");
+    let shown = |label| find(&screen, label).accessible_checked();
+    assert_eq!(shown("Call it Drop"), Some(true));
+    assert_eq!(shown("Call it Build"), Some(false));
+    assert_eq!(shown("Bass plays in this section"), Some(true));
+    let undo = || ElementHandle::find_by_accessible_label(&screen.0.ui, "Undo my change").count();
+    assert_eq!(undo(), 0, "there is nothing to undo");
+
+    // The track plays on into the next section, and the panel stays.
+    look(160.0);
+    find(&screen, "Deck 1 section: Drums only. Click to correct.");
+    click(&screen, "Call it Build");
+    click(&screen, "Bass plays in this section");
+    let mine = |change: &dyn Fn(&mut Section)| {
+        let mut section = song.sections[1].clone();
+        change(&mut section);
+        Request::Correct { deck: 1, section }
+    };
+    assert_eq!(
+        asked.take(),
+        [
+            mine(&|s| s.name = "Build".into()),
+            mine(&|s| s.bass = false)
+        ]
+    );
+
+    // It only changes once it has been kept.
+    let mut sections = song.sections.clone();
+    sections[1].name = "Build".into();
+    sections[1].corrected = true;
+    screen.set_sections(1, sections);
+    look(60.0);
+    assert!(correcting(&screen));
+    assert_eq!(shown("Call it Build"), Some(true));
+    find(
+        &screen,
+        "Deck 1 section: Build, Drums and bass. Click to correct.",
+    );
+    click(&screen, "Undo my change");
+    assert_eq!(
+        asked.take(),
+        [Request::UndoCorrection {
+            deck: 1,
+            start: 50.0,
+            end: 150.0
+        }]
+    );
+    // A click elsewhere only closes it. The next one seeks.
+    click(&screen, "Deck 1 waveform. Click to move.");
+    assert!(!correcting(&screen));
+    assert_eq!(asked.take(), []);
+    click(&screen, "Deck 1 waveform. Click to move.");
+    assert_eq!(asked.take().len(), 1);
+}
+
+#[test]
+fn a_section_is_corrected_with_the_keyboard() {
+    let (screen, asked) = screen();
+    let send = |e| screen.window().dispatch_event(e);
+    send(slint::platform::WindowEvent::WindowActiveChanged(true));
+    screen.set_track(1, Some(songs_with_sections()));
+    show(&screen, &deck(), &Status::default());
+    show(&screen, &deck(), &Status::default());
+    let press = |key: SharedString| {
+        send(slint::platform::WindowEvent::KeyPressed { text: key.clone() });
+        send(slint::platform::WindowEvent::KeyReleased { text: key });
+        mock_elapsed_time(Duration::from_millis(1));
+    };
+    let (tab, enter) = (slint::platform::Key::Tab, slint::platform::Key::Return);
+    // The label can be reached with Tab, whatever comes before it.
+    for _ in 0..12 {
+        press(tab.into());
+        press(enter.into());
+        if correcting(&screen) {
+            break;
+        }
+        press(slint::platform::Key::Escape.into());
+    }
+    assert!(correcting(&screen));
+    asked.take();
+    // The first name is next, then the second.
+    press(tab.into());
+    press(tab.into());
+    press(enter.into());
+    let [Request::Correct { deck: 1, section }] = &asked.take()[..] else {
+        panic!()
+    };
+    assert_eq!((section.name.as_str(), section.start), ("Verse", 0.0));
+    press(slint::platform::Key::Escape.into());
+    assert!(!correcting(&screen));
+    press(" ".into());
+    assert_eq!(asked.take(), [on(1, Control::Play, 1.0)]);
+}
+
+#[test]
+fn the_panel_closes_when_its_section_goes() {
+    let (screen, _) = screen();
+    let song = songs_with_sections();
+    let open = |status: &Status| {
+        screen.set_track(1, Some(song.clone()));
+        screen.set_track(2, Some(song.clone()));
+        show(&screen, &deck(), status);
+        show(&screen, &deck(), status);
+        click(
+            &screen,
+            "Deck 1 section: Intro, Drums only. Click to correct.",
+        );
+    };
+    open(&Status::default());
+    screen.set_track(2, None);
+    assert!(
+        correcting(&screen),
+        "the other deck has nothing to do with it"
+    );
+    screen.set_track(1, Some(song.clone()));
+    assert!(!correcting(&screen));
+
+    open(&Status::default());
+    screen.set_sections(1, song.sections[..2].to_vec());
+    assert!(!correcting(&screen), "it may be another section now");
+
+    open(&Status::default());
+    assert!(correcting(&screen));
+    let status = Status {
+        replay: Some(Replaying::default()),
+        ..Status::default()
+    };
+    show(&screen, &deck(), &status);
+    assert!(!correcting(&screen));
+    // A replay shows the label, and that is all.
+    click(
+        &screen,
+        "Deck 1 section: Intro, Drums only. Click to correct.",
+    );
+    assert!(!correcting(&screen));
 }

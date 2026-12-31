@@ -14,8 +14,9 @@ mod trace;
 
 use std::sync::atomic::AtomicBool;
 
+use segue_library::Section;
 use segue_mixlog::Mix;
-use segue_player::Tracks;
+use segue_player::{OnDeck, Tracks};
 
 pub use measure::{Bass, Beats, Facts, Keys, Start, Tempo, Volume};
 pub use notes::{About, Help, Note};
@@ -35,16 +36,18 @@ pub struct Blend {
 }
 
 /// Measures every blend in a mix that was recorded between these frames.
-/// `tracks` needs every track in it. This plays it through, about thirty
-/// times faster than it sounds. Set `stop` to give up.
+/// `tracks` needs every track in it, and `sections` gives the parts of each,
+/// as the DJ corrected them. This plays it through, about thirty times faster
+/// than it sounds. Set `stop` to give up.
 pub fn listen(
     mix: &Mix,
     start: u64,
     end: u64,
     tracks: &Tracks,
+    sections: impl Fn(&OnDeck) -> Result<Vec<Section>, String>,
     stop: &AtomicBool,
 ) -> Result<Vec<Blend>, String> {
-    let trace = trace::trace(mix, start, end, tracks, stop)?;
+    let trace = trace::trace(mix, start, end, tracks, sections, stop)?;
     let blends = trace.blends().into_iter().map(|part| {
         let facts = measure::measure(&trace, &part);
         let title = |deck: usize| trace.songs[part.on[deck]].track.title.clone();

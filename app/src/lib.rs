@@ -39,6 +39,9 @@ pub fn frame(studio: &RefCell<Studio>, screen: &Screen) {
     for (deck, track) in changes.tracks {
         screen.set_track(deck, track);
     }
+    for (deck, sections) in changes.sections {
+        screen.set_sections(deck, sections);
+    }
     let (decks, mixer) = now.views();
     let status = now.status();
     // The screen may ask for something as it changes.

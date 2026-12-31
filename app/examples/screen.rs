@@ -6,7 +6,7 @@
 //! `--shot out.png` saves a picture instead, from a window that is never seen.
 //! `--size 1440x900`, `--scale 2` and `--state playing|empty|long|problem|
 //! found|sweep|mixes|no-mixes|replay|skip|busy|
-//! start|swap|drift|notes|measuring|no-blends|failed|note-replay`
+//! start|swap|drift|notes|measuring|no-blends|failed|note-replay|corrected`
 //! say of what, `--browse 40` which row to choose and `--click 300,200` where to
 //! click first. `--cost` measures how long frames take.
 
@@ -425,6 +425,14 @@ impl Engine {
                 engine.decks[1].looping = None;
             }
             "swap" => engine.decks[1].looping = None,
+            "corrected" => {
+                for track in engine.tracks.iter_mut().flatten() {
+                    for section in &mut Arc::make_mut(track).sections {
+                        section.name = "Breakdown".into();
+                        section.corrected = true;
+                    }
+                }
+            }
             "drift" => engine.decks[1].tempo *= 1.02,
             "busy" => {
                 engine.status.recording = None;
@@ -559,7 +567,40 @@ impl Engine {
             Request::Notes { mix } => {
                 screen.set_notes(self.mixes[mix].id, Some(Arc::new(blends())));
             }
+            Request::Correct { deck, section } => {
+                self.label(deck, screen, |s| {
+                    if s.start == section.start {
+                        *s = Section {
+                            corrected: true,
+                            ..section.clone()
+                        };
+                    }
+                });
+            }
+            Request::UndoCorrection { deck, start, .. } => {
+                let track = self.tracks[usize::from(deck) - 1].clone();
+                let Some(track) = track else { return };
+                let row = Row {
+                    title: track.title.clone(),
+                    duration: track.duration,
+                    ..Row::default()
+                };
+                let measured = made_up(&row, track.bpm).sections;
+                self.label(deck, screen, |s| {
+                    if s.start == start {
+                        s.clone_from(measured.iter().find(|m| m.start == start).unwrap());
+                    }
+                });
+            }
             Request::Record(on) => self.status.recording = on.then_some(Duration::ZERO),
+        }
+    }
+
+    fn label(&mut self, deck: u8, screen: &Screen, change: impl FnMut(&mut Section)) {
+        if let Some(track) = &mut self.tracks[usize::from(deck) - 1] {
+            let track = Arc::make_mut(track);
+            track.sections.iter_mut().for_each(change);
+            screen.set_sections(deck, track.sections.clone());
         }
     }
 
@@ -800,6 +841,7 @@ fn made_up(row: &Row, bpm: f64) -> TrackInfo {
             drums: drums > 0.4,
             bass: bass > 0.4,
             melody: melody > 0.4,
+            corrected: false,
         })
         .collect(),
     }

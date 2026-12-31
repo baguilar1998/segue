@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use segue_booth::Booth;
 use segue_coach::Blend;
 use segue_controllers::{Connection, Event};
-use segue_library::{Column, Entry, Library, Sort};
+use segue_library::{measured_sections, Column, Entry, Library, Section, Sort};
 use segue_mixes::{Saved, Shelf};
 use segue_output::Output;
 use segue_player::{DeckView, MixerView, OnDeck, Tracks};
@@ -79,6 +79,8 @@ pub struct Changes {
     pub notes: Vec<(u64, Option<Arc<Vec<Blend>>>)>,
     /// Decks whose track changed, counting from 1.
     pub tracks: Vec<(u8, Option<Arc<TrackInfo>>)>,
+    /// Decks whose track has other section labels now, and all of them.
+    pub sections: Vec<(u8, Vec<Section>)>,
     /// Steps the browse knob was turned.
     pub browse: i32,
     /// Decks whose LOAD button was pressed.
@@ -90,6 +92,8 @@ struct Deck {
     cues: Cues,
     /// When the cues last changed, if they aren't saved yet.
     changed: Option<Instant>,
+    /// Whether a section was corrected since the screen was last told.
+    corrected: bool,
 }
 
 pub struct Studio {
@@ -122,6 +126,8 @@ pub struct Studio {
     /// Counts replays asked for and stopped, so that one that took a while to
     /// get ready isn't started after the DJ gave up on it.
     turn: Arc<AtomicU64>,
+    /// Counts corrections to sections, which can change what a mix's notes say.
+    corrections: Arc<AtomicU64>,
 }
 
 impl Studio {
@@ -134,6 +140,7 @@ impl Studio {
         let (tell, news) = mpsc::channel();
         let closing = Arc::new(AtomicBool::new(false));
         let turn = Arc::new(AtomicU64::new(0));
+        let corrections = Arc::new(AtomicU64::new(0));
 
         let (fetch, jobs) = mpsc::channel();
         let fetcher = Fetcher {
@@ -162,6 +169,8 @@ impl Studio {
             library: library.clone(),
             tell: tell.clone(),
             closing: closing.clone(),
+            corrections: corrections.clone(),
+            seen: 0,
             known: BTreeMap::new(),
         };
         let threads = vec![
@@ -192,6 +201,7 @@ impl Studio {
                 on: None,
                 cues: [None; 8],
                 changed: None,
+                corrected: false,
             }),
             rows_changed: true,
             mixes_changed: true,
@@ -201,6 +211,7 @@ impl Studio {
             joining: 0,
             measuring: 0,
             turn,
+            corrections,
         };
         if hardware {
             let chosen = settings::output(folder);
@@ -282,6 +293,12 @@ impl Studio {
                 self.measure(mix);
                 Ok(())
             }
+            Request::Correct { deck, section } => self.correct(deck, |library, on| {
+                library.correct(&on.audio, &on.track, &section)
+            }),
+            Request::UndoCorrection { deck, start, end } => self.correct(deck, |library, on| {
+                library.undo_correction(&on.audio, start, end)
+            }),
         };
         if let Err(problem) = result {
             self.say(problem);
@@ -352,6 +369,35 @@ impl Studio {
             .map_err(|e| e.to_string())
     }
 
+    /// Changes the section labels of the track on a deck, wherever it shows.
+    fn correct(
+        &mut self,
+        deck: u8,
+        change: impl FnOnce(&Library, &OnDeck) -> Result<(), segue_library::Error>,
+    ) -> Result<(), String> {
+        let deck = usize::from(deck).checked_sub(1);
+        let Some(on) = deck.and_then(|i| self.decks.get(i)?.on.clone()) else {
+            return Ok(());
+        };
+        change(&self.library, &on).map_err(|e| format!("The label wasn't saved: {e}"))?;
+        self.corrections.fetch_add(1, Ordering::Relaxed);
+        for deck in &mut self.decks {
+            deck.corrected |= deck.on.as_ref().is_some_and(|d| d.audio == on.audio);
+        }
+        Ok(())
+    }
+
+    /// The parts of a track, as the DJ corrected them.
+    fn sections(&mut self, on: &OnDeck) -> Vec<Section> {
+        match self.library.sections(&on.audio, &on.track) {
+            Ok(sections) => sections,
+            Err(e) => {
+                self.say(e.to_string());
+                measured_sections(&on.track)
+            }
+        }
+    }
+
     fn fetch(&mut self, job: Fetch) {
         if self.fetch.as_ref().is_some_and(|f| f.send(job).is_ok()) {
             self.fetching += 1;
@@ -416,6 +462,10 @@ impl Studio {
         for i in 0..2 {
             if let Some(track) = self.follow(i) {
                 changes.tracks.push((i as u8 + 1, track));
+            } else if std::mem::take(&mut self.decks[i].corrected) {
+                if let Some(on) = self.decks[i].on.clone() {
+                    changes.sections.push((i as u8 + 1, self.sections(&on)));
+                }
             }
         }
         changes
@@ -427,21 +477,25 @@ impl Studio {
         let booth = self.booth();
         let (on, cues) = (booth.deck(number), booth.monitor().deck(number).hot_cues);
         let live = booth.replaying().is_none();
-        let deck = &mut self.decks[i];
-        let same = match (&deck.on, &on) {
+        let same = match (&self.decks[i].on, &on) {
             (Some(a), Some(b)) => Arc::ptr_eq(&a.track, &b.track),
             (None, None) => true,
             _ => false,
         };
         if !same {
-            let info = on.as_ref().map(|on| Arc::new(info(&on.track)));
-            *deck = Deck {
+            let info = on.as_ref().map(|on| {
+                let sections = self.sections(on);
+                Arc::new(info(&on.track, sections))
+            });
+            self.decks[i] = Deck {
                 on,
                 cues,
                 changed: None,
+                corrected: false,
             };
             return Some(info);
         }
+        let deck = &mut self.decks[i];
         if cues != deck.cues {
             deck.cues = cues;
             // The cues in an old mix aren't the ones to keep.
@@ -638,13 +692,22 @@ struct Coach {
     library: Arc<Library>,
     tell: Sender<News>,
     closing: Arc<AtomicBool>,
-    /// What was measured since Segue opened. A saved mix never changes.
+    /// Counts corrections to sections, and how many there were when `known`
+    /// was last right.
+    corrections: Arc<AtomicU64>,
+    seen: u64,
+    /// What was measured since then. A saved mix never changes.
     known: BTreeMap<u64, Arc<Vec<Blend>>>,
 }
 
 impl Coach {
     fn run(mut self, jobs: &Receiver<Saved>) {
         while let Ok(saved) = jobs.recv() {
+            let corrections = self.corrections.load(Ordering::Relaxed);
+            if corrections != self.seen {
+                self.seen = corrections;
+                self.known.clear();
+            }
             let blends = match self.known.get(&saved.id) {
                 Some(blends) => Ok(blends.clone()),
                 None => self.measure(&saved),
@@ -665,7 +728,11 @@ impl Coach {
         let shelf = self.booth.shelf();
         let mix = shelf.load(saved).map_err(|e| e.to_string())?;
         let end = saved.end.unwrap_or(saved.start);
-        segue_coach::listen(&mix, saved.start, end, &tracks, &self.closing).map(Arc::new)
+        let sections = |on: &OnDeck| {
+            let sections = self.library.sections(&on.audio, &on.track);
+            sections.map_err(|e| e.to_string())
+        };
+        segue_coach::listen(&mix, saved.start, end, &tracks, sections, &self.closing).map(Arc::new)
     }
 }
 
@@ -763,7 +830,7 @@ fn title(what: &str) -> String {
 }
 
 /// What the screen draws of a track.
-fn info(track: &opendj_engine::Track) -> TrackInfo {
+fn info(track: &opendj_engine::Track, sections: Vec<Section>) -> TrackInfo {
     let bins = track.waveform.levels.first();
     let mut beats = Vec::new();
     if track.bpm > 0.0 {
@@ -787,7 +854,7 @@ fn info(track: &opendj_engine::Track) -> TrackInfo {
         waveform: bins.map_or(Vec::new(), |bins| bins.iter().map(bands).collect()),
         bins_per_second: track.waveform.bins_per_second,
         beats,
-        sections: segue_library::sections(track),
+        sections,
     }
 }
 
