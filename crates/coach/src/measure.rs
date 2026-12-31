@@ -18,9 +18,9 @@ const FADED: f64 = 0.1;
 pub(crate) const FLAM: f64 = 0.020;
 /// If the sound puts beats this much elsewhere than the analysis does, one of
 /// them is wrong. In seconds.
-const DOUBT: f64 = 0.010;
+pub(crate) const DOUBT: f64 = 0.010;
 /// Tempos further apart than this share don't belong together.
-const REACH: f64 = 0.10;
+pub(crate) const REACH: f64 = 0.10;
 /// A low knob above this lets the bass through, and a filter past this takes
 /// it away.
 const LOW_OPEN: f64 = 0.25;
@@ -30,7 +30,7 @@ const CENTRE: f64 = 0.1;
 /// Beats in a phrase. Longer ones are made of these.
 const PHRASE: f64 = 32.0;
 /// Fewer beats than this off a phrase is still on it.
-const SLACK: f64 = 2.0;
+pub(crate) const SLACK: f64 = 2.0;
 /// A track that ran for longer than this before it was heard, in seconds, was
 /// being matched in the headphones.
 const UNHEARD: f64 = 8.0;
@@ -56,6 +56,8 @@ pub struct Facts {
 pub struct Beats {
     /// The usual distance.
     pub usual: f64,
+    /// The mean distance, whichever track was early.
+    pub average: f64,
     /// At the start and the end of the blend.
     pub first: f64,
     pub last: f64,
@@ -84,6 +86,8 @@ pub struct Start {
     /// Whole bars from the nearest place where it would have fitted. Above 0
     /// it was late.
     pub bars: i32,
+    /// The same in beats, not rounded.
+    pub beats: f64,
     /// It started from a phrase of its own, while it could be heard.
     pub on_phrase: bool,
 }
@@ -103,6 +107,22 @@ pub struct Volume {
     pub alike: bool,
 }
 
+impl Volume {
+    /// How far the faders let the volume drop during the blend, in dB.
+    pub fn dip(&self) -> f64 {
+        let levels = self.before.iter().chain(&self.after).copied();
+        let drop = levels.fold(f64::INFINITY, f64::min) - self.lowest;
+        // The music may have got quieter too. That isn't the DJ's doing.
+        drop.min(self.faders).max(0.0)
+    }
+
+    /// How much louder the new track was than the old one, in dB.
+    pub fn step(&self) -> Option<f64> {
+        let step = self.after? - self.before?;
+        self.alike.then_some(step)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tempo {
     /// As played, the new track last.
@@ -111,6 +131,15 @@ pub struct Tempo {
     pub stretch: [f64; 2],
     /// Beats can line up, if need be at half or double time.
     pub fits: bool,
+}
+
+impl Tempo {
+    /// How far apart the tempos were, as a share, at half or double time if
+    /// that is nearer.
+    pub fn gap(&self) -> f64 {
+        let [a, b] = times(self.bpm);
+        (self.bpm[0] * a / (self.bpm[1] * b) - 1.0).abs()
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -188,12 +217,13 @@ impl Pair<'_> {
         if bpm.iter().any(|b| *b <= 0.0) {
             return None;
         }
-        let [a, b] = times(bpm);
-        Some(Tempo {
+        let mut tempo = Tempo {
             bpm,
             stretch: usual(&tempo).map(|t| t - 1.0),
-            fits: (bpm[0] * a / (bpm[1] * b) - 1.0).abs() <= REACH,
-        })
+            fits: false,
+        };
+        tempo.fits = tempo.gap() <= REACH;
+        Some(tempo)
     }
 
     fn beats(&self, times: [f64; 2]) -> Option<Beats> {
@@ -224,6 +254,7 @@ impl Pair<'_> {
         let some = off.len().min(8);
         let mut found = Beats {
             usual: median(off.iter().map(|o| o.1)),
+            average: mean(off.iter().map(|o| o.1.abs())),
             first: median(off[..some].iter().map(|o| o.1)),
             last: median(off[off.len() - some..].iter().map(|o| o.1)),
             ..Beats::default()
@@ -330,6 +361,7 @@ impl Pair<'_> {
         Some(Start {
             at,
             bars: (off / 4.0).round() as i32,
+            beats: off,
             on_phrase,
         })
     }

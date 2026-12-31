@@ -80,10 +80,10 @@ The app isn't notarised, which means Apple hasn't checked it. A copy you built y
 
 - [x] Prove that a saved mix replays exactly
 - [ ] Usable decks with the DDJ-FLX4 (built and tried on a real one, still to try: hot cue pads)
-- [ ] Save, replay and take over (built, still to add: comparing two takes)
+- [ ] Save, replay and take over (built, still to try: a real recording on the DDJ-FLX4)
 - [ ] Phrase map (shows sections, what plays in them and what to do next, and lets you correct a label, still to add: dragging a section's edges)
 - [ ] Set builder (joins two saved mixes on a shared track, still to add: phrase jumps, finding a whole set and export)
-- [ ] Measured coach (notes on beats, basslines, phrases, volume, tempo and keys, with why each matters and what to do, still to add: effects left on, comparing takes)
+- [ ] Measured coach (notes on beats, basslines, phrases, volume, tempo and keys, with why each matters and what to do, and what changed between two takes of a blend, still to add: effects left on)
 - [ ] Local AI explanations and video import
 
 ## Contributing

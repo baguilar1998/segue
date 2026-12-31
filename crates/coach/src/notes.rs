@@ -6,14 +6,14 @@
 use crate::measure::{Beats, Facts, Start, FLAM};
 
 /// Facts that lasted for less than this aren't worth a note, in seconds.
-const BRIEF: f64 = 2.0;
+pub(crate) const BRIEF: f64 = 2.0;
 /// The same for two melodies, which often get along.
-const MELODIES: f64 = 8.0;
+pub(crate) const MELODIES: f64 = 8.0;
 /// Drops and rises smaller than these are hard to notice, in dB.
-const DROP: f64 = 4.0;
-const STEP: f64 = 3.0;
+pub(crate) const DROP: f64 = 4.0;
+pub(crate) const STEP: f64 = 3.0;
 /// Tracks sound changed when they are this much faster or slower.
-const STRETCH: f64 = 0.06;
+pub(crate) const STRETCH: f64 = 0.06;
 /// The most notes for one blend.
 const MOST: usize = 4;
 
@@ -145,10 +145,7 @@ pub(crate) fn notes(facts: &Facts, start: f64, end: f64) -> Vec<Note> {
         say(About::Start, s.at, what, hint, help);
     }
     if let Some(v) = &facts.volume {
-        let levels = v.before.iter().chain(&v.after).copied();
-        let drop = levels.fold(f64::INFINITY, f64::min) - v.lowest;
-        // The music may have got quieter too. That isn't the DJ's doing.
-        let drop = drop.min(v.faders);
+        let drop = v.dip();
         if drop >= DROP {
             say(
                 About::Volume,
@@ -158,8 +155,7 @@ pub(crate) fn notes(facts: &Facts, start: f64, end: f64) -> Vec<Note> {
                 DIP,
             );
         }
-        if let (Some(before), Some(after), true) = (v.before, v.after, v.alike) {
-            let up = after - before;
+        if let Some(up) = v.step() {
             if up.abs() >= STEP {
                 let (louder, turn, help) = if up > 0.0 {
                     ("louder", "down", LOUDER)

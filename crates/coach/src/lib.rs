@@ -7,6 +7,7 @@
 //! Notes are never a judgement of taste, and a fact that can't be measured
 //! well is `None` rather than a guess.
 
+mod compare;
 mod hits;
 mod measure;
 mod notes;
@@ -18,6 +19,7 @@ use segue_library::Section;
 use segue_mixlog::Mix;
 use segue_player::{OnDeck, Tracks};
 
+pub use compare::{compare, Change, Comparison, Measure, Retake, Row};
 pub use measure::{Bass, Beats, Facts, Keys, Start, Tempo, Volume};
 pub use notes::{About, Help, Note};
 
@@ -27,6 +29,9 @@ pub struct Blend {
     /// The titles of the track that was playing and the one that came in.
     pub from: String,
     pub to: String,
+    /// Fingerprints of the same two. Titles can change or repeat, and these
+    /// don't.
+    pub sounds: [String; 2],
     /// In seconds from the start of the mix.
     pub start: f64,
     pub end: f64,
@@ -55,6 +60,7 @@ pub fn listen(
         Blend {
             from: title(1 - part.new),
             to: title(part.new),
+            sounds: [1 - part.new, part.new].map(|d| trace.sounds[part.on[d]].clone()),
             start,
             end,
             notes: notes::notes(&facts, start, end),

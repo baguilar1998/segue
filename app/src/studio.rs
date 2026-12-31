@@ -19,6 +19,7 @@ use segue_player::{DeckView, MixerView, OnDeck, Tracks};
 
 use crate::screen::{MixRow, Replaying, Request, Row, Status, TrackInfo};
 use crate::settings;
+use crate::takes::{Found, Next, Search, Sift, Sifted, Sifter};
 
 /// Every mix is made at this rate, so that any of them can be replayed
 /// whatever sound card is plugged in. It is what most music is sold at.
@@ -66,7 +67,10 @@ enum News {
     /// Joining two mixes has finished.
     Joined,
     /// Measuring this mix has finished, or failed.
-    Measured(u64, Option<Arc<Vec<Blend>>>),
+    /// With how many corrections to sections there were when it started.
+    Measured(u64, Result<Arc<Vec<Blend>>, String>, u64),
+    /// It is known which mixes may have a blend in common with another.
+    Sifted(Sifted),
 }
 
 /// What changed since the last look, for the screen.
@@ -77,6 +81,8 @@ pub struct Changes {
     /// Mixes that were measured, by their [`MixRow::id`], and the blends in
     /// each. `None` if it couldn't be done.
     pub notes: Vec<(u64, Option<Arc<Vec<Blend>>>)>,
+    /// Other takes of the blends in a mix, as far as they were found.
+    pub takes: Option<Found>,
     /// Decks whose track changed, counting from 1.
     pub tracks: Vec<(u8, Option<Arc<TrackInfo>>)>,
     /// Decks whose track has other section labels now, and all of them.
@@ -107,6 +113,7 @@ pub struct Studio {
     look: Option<Sender<PathBuf>>,
     join: Option<Sender<Join>>,
     measure: Option<Sender<Saved>>,
+    sift: Option<Sender<Sift>>,
     threads: Vec<JoinHandle<()>>,
     closing: Arc<AtomicBool>,
     news: Receiver<News>,
@@ -123,6 +130,8 @@ pub struct Studio {
     fetching: usize,
     joining: usize,
     measuring: usize,
+    /// The other takes that are being looked for, or were.
+    takes: Option<Search>,
     /// Counts replays asked for and stopped, so that one that took a while to
     /// get ready isn't started after the DJ gave up on it.
     turn: Arc<AtomicU64>,
@@ -173,7 +182,16 @@ impl Studio {
             seen: 0,
             known: BTreeMap::new(),
         };
+        let (sift, mixes) = mpsc::channel();
+        let sifter = Sifter {
+            booth: booth.clone(),
+            closing: closing.clone(),
+        };
+        let sifted = tell.clone();
         let threads = vec![
+            thread("takes", move || {
+                sifter.run(&mixes, |s| _ = sifted.send(News::Sifted(s)));
+            })?,
             thread("coach", move || coach.run(&played))?,
             thread("joiner", move || joiner.run(&joins))?,
             thread("tracks", move || fetcher.run(&jobs))?,
@@ -190,6 +208,7 @@ impl Studio {
             look: Some(look),
             join: Some(join),
             measure: Some(measure),
+            sift: Some(sift),
             threads,
             closing,
             news,
@@ -210,6 +229,7 @@ impl Studio {
             fetching: 0,
             joining: 0,
             measuring: 0,
+            takes: None,
             turn,
             corrections,
         };
@@ -290,7 +310,20 @@ impl Studio {
                 Ok(())
             }
             Request::Notes { mix } => {
-                self.measure(mix);
+                if let Some(saved) = self.mixes.get(mix).cloned() {
+                    self.measure(saved);
+                }
+                Ok(())
+            }
+            Request::Takes { mix } => {
+                if let Some(saved) = self.mixes.get(mix).cloned() {
+                    self.takes = Some(Search::new(&saved, &self.mixes));
+                    self.measure(saved);
+                }
+                Ok(())
+            }
+            Request::StopTakes => {
+                self.takes = None;
                 Ok(())
             }
             Request::Correct { deck, section } => self.correct(deck, |library, on| {
@@ -345,12 +378,18 @@ impl Studio {
         }
     }
 
-    fn measure(&mut self, mix: usize) {
-        let (Some(saved), Some(measure)) = (self.mixes.get(mix), &self.measure) else {
-            return;
-        };
-        if measure.send(saved.clone()).is_ok() {
+    fn measure(&mut self, mix: Saved) {
+        if self.measure.as_ref().is_some_and(|m| m.send(mix).is_ok()) {
             self.measuring += 1;
+        }
+    }
+
+    /// Goes on looking for other takes.
+    fn look_on(&mut self, next: Option<Next>) {
+        match (next, &self.sift) {
+            (Some(Next::Measure(mix)), _) => self.measure(mix),
+            (Some(Next::Sift(job)), Some(sift)) => _ = sift.send(job),
+            _ => {}
         }
     }
 
@@ -383,6 +422,13 @@ impl Studio {
         self.corrections.fetch_add(1, Ordering::Relaxed);
         for deck in &mut self.decks {
             deck.corrected |= deck.on.as_ref().is_some_and(|d| d.audio == on.audio);
+        }
+        if let Some(search) = &self.takes {
+            let saved = self.mixes.iter().find(|m| m.id == search.mix()).cloned();
+            if let Some(saved) = saved {
+                self.takes = Some(search.again(&saved, &self.mixes));
+                self.measure(saved);
+            }
         }
         Ok(())
     }
@@ -424,9 +470,31 @@ impl Studio {
                     self.joining = self.joining.saturating_sub(1);
                     self.mixes_changed = true;
                 }
-                News::Measured(mix, blends) => {
+                News::Measured(mix, blends, corrections) => {
                     self.measuring = self.measuring.saturating_sub(1);
+                    // Whatever was corrected since is being measured again.
+                    let old = corrections != self.corrections.load(Ordering::Relaxed);
+                    let quiet = old || self.takes.as_ref().is_some_and(|s| s.asked_for(mix));
+                    let blends = match blends {
+                        Err(problem) if !quiet => {
+                            self.say(problem);
+                            None
+                        }
+                        blends => blends.ok(),
+                    };
+                    if let Some(search) = self.takes.as_mut().filter(|_| !old) {
+                        let next = search.measured(mix, blends.as_ref());
+                        changes.takes = Some(search.found());
+                        self.look_on(next);
+                    }
                     changes.notes.push((mix, blends));
+                }
+                News::Sifted(sifted) => {
+                    if let Some(search) = &mut self.takes {
+                        let next = search.sifted(sifted);
+                        changes.takes = Some(search.found());
+                        self.look_on(next);
+                    }
                 }
             }
         }
@@ -523,6 +591,7 @@ impl Studio {
         }
         let output = self.output.as_ref().map(Output::status).unwrap_or_default();
         let replaying = self.booth().replaying();
+        let looking = self.takes.as_ref().is_some_and(Search::looking);
         Status {
             controller: match &self.connection {
                 Some(c) if c.connected() => FLX4.into(),
@@ -539,6 +608,7 @@ impl Studio {
             recording: self.booth().recording(),
             scanning: self.scanning.clone(),
             busy: match (self.fetching, self.joining, self.measuring) {
+                (0, 0, _) if looking => Some("Looking for other takes".into()),
                 (0, 0, 0) => None,
                 (0, 0, _) => Some("Measuring the mix".into()),
                 (0, _, _) => Some("Joining the mixes".into()),
@@ -564,6 +634,7 @@ impl Drop for Studio {
         self.look = None;
         self.join = None;
         self.measure = None;
+        self.sift = None;
         for thread in self.threads.drain(..) {
             _ = thread.join();
         }
@@ -712,14 +783,10 @@ impl Coach {
                 Some(blends) => Ok(blends.clone()),
                 None => self.measure(&saved),
             };
-            let blends = match blends {
-                Ok(blends) => Some(self.known.entry(saved.id).or_insert(blends).clone()),
-                Err(problem) => {
-                    _ = self.tell.send(News::Problem(problem));
-                    None
-                }
-            };
-            _ = self.tell.send(News::Measured(saved.id, blends));
+            let blends = blends.map(|b| self.known.entry(saved.id).or_insert(b).clone());
+            _ = self
+                .tell
+                .send(News::Measured(saved.id, blends, corrections));
         }
     }
 

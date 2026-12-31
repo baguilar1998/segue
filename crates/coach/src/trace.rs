@@ -49,6 +49,8 @@ pub(crate) struct Song {
 }
 
 pub(crate) struct Trace {
+    /// The fingerprint of each of the songs.
+    pub sounds: Vec<String>,
     pub points: Vec<Point>,
     pub songs: Vec<Song>,
 }
@@ -72,6 +74,7 @@ pub(crate) fn trace(
     stop: &AtomicBool,
 ) -> Result<Trace, String> {
     let mut walk = Walk::new(mix, tracks, start, end)?;
+    let sounds = walk.loads().iter().map(|l| l.2.audio.clone()).collect();
     let rate = f64::from(mix.header.sample_rate);
     let mut meter = LiveLoudness::new(rate);
     let mut points = Vec::new();
@@ -127,6 +130,7 @@ pub(crate) fn trace(
         })
     };
     Ok(Trace {
+        sounds,
         points,
         songs: walk
             .loads()
