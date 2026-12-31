@@ -11,9 +11,9 @@ Segue (say "SEG-way") is for the hours between gigs. It records what your hands 
 
 > **Status: early.** The decks, music library, recording, replay and take-over work in automated tests, and you can run the app from source. The decks have been tried on a real DDJ-FLX4, but recording and replay have not yet, and there is no installer.
 
-![Segue's decks: two scrolling waveforms, a deck on each side, a mixer between them, effects and the track list](docs/images/perform.jpg)
+![Segue blending two tracks: labelled waveforms, a suggestion to swap the bass, a deck on each side, the mixer, effects and the track list](docs/images/perform.jpg)
 
-*The app itself, with invented tracks.*
+*The app recording a blend of two real tracks, with a suggestion for what to do next.*
 
 ## What it will do
 
