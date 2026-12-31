@@ -74,6 +74,8 @@ export struct DeckNow {
     lamps: int,
     // Where the track starts in the scrolling waveform, from its left edge.
     offset: length,
+    // The section that plays, as its place in the list. -1 is none.
+    section: int,
     // How far the scrolling waveform goes in a second of the track.
     per-second: length,
     // The loop that is on, from the track's start. No width is no loop.
@@ -104,8 +106,20 @@ export struct Part {
     // How many of drums, bass and melody play.
     fullness: int,
     name: string,
+    // The name's place in the list of names. -1 is none of them.
+    named: int,
+    // What plays, in words and one by one.
     playing: string,
+    drums: bool,
+    bass: bool,
+    melody: bool,
+    // When it plays, such as "1:04 to 1:36".
+    when: string,
+    // The DJ set this label.
+    corrected: bool,
 }
+
+export enum Plays { drums, bass, melody }
 
 export struct Tile { ahead: image, played: image, x: length, width: length }
 
@@ -147,6 +161,11 @@ export global Hands {
     callback beats(step: int);
     callback wave-clicked(deck: int, x: length);
     callback overview-clicked(deck: int, share: float);
+    // A section is its place in the deck's list, and a name its place in the
+    // list of names.
+    callback name-section(deck: int, section: int, name: int);
+    callback section-plays(deck: int, section: int, what: Plays, on: bool);
+    callback undo-section(deck: int, section: int);
     // Places on the wheel are from its centre, where 1 is its edge.
     callback jog-down(deck: int, x: float, y: float);
     callback jog-moved(deck: int, x: float, y: float);

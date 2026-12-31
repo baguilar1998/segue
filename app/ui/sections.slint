@@ -1,0 +1,118 @@
+// Corrects what a section of a track is called, and what plays in it.
+
+import { Hands, Part, Plays, Theme } from "theme.slint";
+import { Choices, Label, Pill } from "parts.slint";
+
+export component Sections inherits Rectangle {
+    in-out property <bool> open;
+    in property <length> left;
+    in property <length> top;
+    in property <[string]> names;
+    in property <[Part]> parts-one;
+    in property <[Part]> parts-two;
+    out property <int> deck: 1;
+    // It stays with the section it was opened for while the track plays on.
+    property <int> section;
+    property <Part> part: root.deck == 1 ? root.parts-one[root.section] : root.parts-two[root.section];
+    callback closed();
+
+    public function show(deck: int, section: int) {
+        root.deck = deck;
+        root.section = section;
+        root.open = true;
+    }
+    public function close() {
+        if (root.open) {
+            root.open = false;
+            root.closed();
+        }
+    }
+
+    if root.open: TouchArea {
+        // A click anywhere else closes it, and does nothing more.
+        clicked => { root.close(); }
+    }
+    if root.open: scope := FocusScope {
+        x: min(root.left, root.width - self.width - Theme.px(14));
+        y: root.top;
+        width: content.preferred-width;
+        height: content.preferred-height;
+        focus-on-tab-navigation: false;
+        // So that Tab goes to the first name next.
+        init => { self.focus(); }
+        accessible-role: groupbox;
+        accessible-label: "Correct the section from " + root.part.when + " on deck " + root.deck;
+        Rectangle {
+            background: #262c2c;
+            border-radius: Theme.px(12);
+            border-width: 1px;
+            border-color: #3a4242;
+            drop-shadow-offset-y: Theme.px(8);
+            drop-shadow-blur: Theme.px(24);
+            drop-shadow-color: #000000b0;
+        }
+        TouchArea { }
+        content := VerticalLayout {
+            padding: Theme.px(12);
+            spacing: Theme.px(10);
+            HorizontalLayout {
+                spacing: Theme.px(7);
+                Label { text: "Deck " + root.deck; color: Theme.deck(root.deck); font-size: Theme.small; font-weight: 700; }
+                Label { horizontal-stretch: 1; text: root.part.when; color: Theme.soft; font-size: Theme.small; }
+            }
+            Choices {
+                height: Theme.px(34);
+                items: root.names;
+                current: root.part.named;
+                says: "Call it";
+                picked(i) => { Hands.name-section(root.deck, root.section, i); }
+            }
+            HorizontalLayout {
+                height: Theme.px(32);
+                spacing: Theme.px(8);
+                Pill {
+                    text: "Drums";
+                    label: "Drums play in this section";
+                    lamp: true;
+                    toggles: true;
+                    on: root.part.drums;
+                    clicked => { Hands.section-plays(root.deck, root.section, Plays.drums, !root.part.drums); }
+                }
+                Pill {
+                    text: "Bass";
+                    label: "Bass plays in this section";
+                    lamp: true;
+                    toggles: true;
+                    on: root.part.bass;
+                    clicked => { Hands.section-plays(root.deck, root.section, Plays.bass, !root.part.bass); }
+                }
+                Pill {
+                    text: "Melody";
+                    label: "Melody plays in this section";
+                    lamp: true;
+                    toggles: true;
+                    on: root.part.melody;
+                    clicked => { Hands.section-plays(root.deck, root.section, Plays.melody, !root.part.melody); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                // Keeps its room when there is nothing to undo, so that the rest
+                // doesn't move under the mouse.
+                Rectangle {
+                    width: undo.preferred-width + 2 * Theme.px(12);
+                    undo := Text { visible: false; accessible-role: none; text: "Undo my change"; font-size: Theme.small; font-weight: 500; }
+                    if root.part.corrected: Pill {
+                        width: parent.width;
+                        height: parent.height;
+                        text: undo.text;
+                        label: undo.text;
+                        clicked => {
+                            // This button is about to go.
+                            scope.focus();
+                            Hands.undo-section(root.deck, root.section);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

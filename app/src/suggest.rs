@@ -206,6 +206,7 @@ mod tests {
             drums: plays[0],
             bass: plays[1],
             melody: plays[2],
+            corrected: false,
         });
         TrackInfo {
             bpm,

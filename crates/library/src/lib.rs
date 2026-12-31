@@ -5,10 +5,12 @@
 //! neither read nor written.
 //!
 //! What belongs to a *file* (where it is, its tags) is kept apart from what
-//! belongs to a *sound* (its beats, key and hot cues). A sound is named by its
-//! [`segue_player::fingerprint`], so its beats and cues survive the file being
-//! moved, renamed, given new tags, or taken out of the library and put back.
+//! belongs to a *sound* (its beats, key, hot cues and corrected sections). A
+//! sound is named by its [`segue_player::fingerprint`], so all of these survive
+//! the file being moved, renamed, given new tags, or taken out of the library
+//! and put back.
 
+mod corrections;
 mod database;
 mod error;
 mod list;
@@ -21,9 +23,10 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use rusqlite::{params, Connection};
 
+pub use corrections::SECTION_NAMES;
 pub use error::Error;
 pub use list::{Column, Entry, Sort};
-pub use parts::{sections, Section};
+pub use parts::{measured_sections, Section};
 pub use scan::{Progress, Summary};
 
 /// How many hot cues a track has.

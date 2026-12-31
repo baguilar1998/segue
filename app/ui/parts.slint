@@ -70,6 +70,8 @@ export component Press inherits Rectangle {
     // Acts as the mouse goes down. Music doesn't wait for it to come up.
     in property <bool> at-once;
     in property <length> radius: self.height / 2;
+    // Room between it and the ring that shows it has the keyboard.
+    in property <length> ring-away: 3px;
     out property <bool> down: touch.pressed;
     out property <bool> hover: touch.has-hover;
     callback clicked();
@@ -126,7 +128,7 @@ export component Press inherits Rectangle {
 
     @children
 
-    FocusRing { shown: keys.has-focus; radius: root.radius; }
+    FocusRing { shown: keys.has-focus; radius: root.radius; away: root.ring-away; }
 }
 
 // The look of a round or pill-shaped key: raised, pushed in, or flat when it

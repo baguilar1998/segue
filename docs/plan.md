@@ -279,6 +279,8 @@ A table makes phrases searchable: "tracks that open with 16 bars of drums only" 
 - **Names are guesses.** One person's Build is another's Break. Uncertain phrases say so and ask you to check.
 - **Your corrections win.** Rename a phrase or drag its edge, and later analysis never overwrites it.
 
+**Built so far.** Click the label beside the playhead to change a section's name, or whether drums, bass and melody play in it. The waveforms, the suggestions and the coach's notes all use the corrected label. A correction is saved for a stretch of time in that sound, in a table of its own, and laid over whatever the analysis finds. Dragging an edge comes later.
+
 ### Limits to expect
 
 - Separation leaks. A deep kick can look like bass, and a vocal-like synth can look like vocals.

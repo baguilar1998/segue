@@ -1,7 +1,7 @@
 // The scrolling waveforms and the whole-track overview.
 
 import { DeckNow, Hands, Pad, Part, Theme, Tile } from "theme.slint";
-import { Label } from "parts.slint";
+import { Chevron, Label, Press } from "parts.slint";
 
 component Strip inherits Rectangle {
     in property <[Tile]> tiles;
@@ -29,6 +29,9 @@ export component Lane inherits Rectangle {
     in property <[Part]> parts;
     in property <DeckNow> now;
     in property <bool> looping: root.now.loop-width > 0;
+    // The section that plays is open to be corrected.
+    in property <bool> correcting;
+    callback correct-section();
     property <length> middle: floor(root.width / 2 / 1px) * 1px;
     property <length> flags: 17 * Theme.scale * 1px;
     property <length> beats: 9 * Theme.scale * 1px;
@@ -93,19 +96,23 @@ export component Lane inherits Rectangle {
             }
         }
     }
+    TouchArea {
+        enabled: root.loaded && !Theme.replaying;
+        mouse-cursor: self.enabled ? pointer : default;
+        clicked => { Hands.wave-clicked(root.deck, self.mouse-x); }
+    }
     // Each section's name waits at its start, then stays beside the playhead
-    // for as long as the section plays.
-    for part in root.parts: section := Rectangle {
+    // for as long as the section plays. This one waits.
+    for part[i] in root.parts: Rectangle {
         property <length> from: root.now.offset + part.start * root.now.per-second;
         property <length> to: self.from + part.length * root.now.per-second;
-        property <bool> playing: self.from <= root.middle;
-        visible: root.loaded && self.to > root.middle && self.from < root.width;
-        x: self.playing ? root.middle : self.from;
+        visible: root.loaded && i > root.now.section && self.from < root.width;
+        x: self.from;
         width: max(0px, min(self.to, root.width) - self.x);
         y: root.deck == 1 ? 0px : root.height - root.flags;
         height: root.flags;
         clip: true;
-        if !section.playing: Rectangle {
+        Rectangle {
             x: 0; width: 1px;
             background: #ffffff60;
         }
@@ -116,22 +123,54 @@ export component Lane inherits Rectangle {
             background: Theme.well;
         }
         words := HorizontalLayout {
-            x: section.playing ? Theme.px(8) : Theme.px(28);
+            x: Theme.px(28);
             width: self.preferred-width;
             spacing: Theme.px(7);
-            if part.name != "": Label { text: part.name; font-size: Theme.pt(12.5); font-weight: 700; color: section.playing ? Theme.deck(root.deck) : Theme.soft; }
-            Label { text: part.playing; font-size: Theme.pt(12.5); font-weight: 500; color: section.playing ? Theme.ink : Theme.soft; }
+            if part.name != "": Label { text: part.name; font-size: Theme.pt(12.5); font-weight: 700; color: Theme.soft; }
+            Label { text: part.playing; font-size: Theme.pt(12.5); font-weight: 500; color: Theme.soft; }
+        }
+    }
+    // And this one plays. A click on it corrects it. There is only the one, so
+    // the keyboard stays on it as sections go by.
+    label := Press {
+        property <Part> part: root.parts[root.now.section];
+        property <length> to: root.now.offset + (self.part.start + self.part.length) * root.now.per-second;
+        visible: root.loaded && root.now.section >= 0 && self.part.length > 0;
+        enabled: self.visible && !Theme.replaying;
+        x: root.middle + Theme.px(4);
+        width: clamp(self.to - self.x, 0px, said.width);
+        y: root.deck == 1 ? 0px : root.height - self.height;
+        height: root.flags;
+        radius: Theme.px(5);
+        ring-away: 0px;
+        label: "Deck " + root.deck + " section: " + (self.part.name == "" ? "" : self.part.name + ", ") + self.part.playing + ". Click to correct.";
+        toggles: true;
+        on: root.correcting;
+        clicked => { root.correct-section(); }
+        Rectangle {
+            clip: true;
+            background: Theme.well;
+            border-radius: label.radius;
+            Rectangle {
+                background: label.hover || root.correcting ? #ffffff2e : Theme.replaying ? transparent : #ffffff14;
+                border-radius: label.radius;
+            }
+            said := HorizontalLayout {
+                x: 0;
+                width: self.preferred-width;
+                padding-left: Theme.px(4);
+                padding-right: Theme.px(6);
+                spacing: Theme.px(7);
+                if label.part.name != "": Label { accessible-role: none; text: label.part.name; font-size: Theme.pt(12.5); font-weight: 700; color: Theme.deck(root.deck); }
+                Label { accessible-role: none; text: label.part.playing; font-size: Theme.pt(12.5); font-weight: 500; }
+                if !Theme.replaying: VerticalLayout { alignment: center; Chevron { } }
+            }
         }
     }
     if !root.loaded: Label {
         text: "Deck " + root.deck + " is empty";
         color: Theme.faint;
         horizontal-alignment: center;
-    }
-    TouchArea {
-        enabled: root.loaded && !Theme.replaying;
-        mouse-cursor: self.enabled ? pointer : default;
-        clicked => { Hands.wave-clicked(root.deck, self.mouse-x); }
     }
 }
 

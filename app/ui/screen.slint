@@ -3,6 +3,7 @@ import {
 } from "theme.slint";
 import { Chevron, Label, Lamp, Pill, Press, Well } from "parts.slint";
 import { Outputs } from "outputs.slint";
+import { Sections } from "sections.slint";
 import { Lane } from "wave.slint";
 import { Logo } from "logo.slint";
 import { Deck } from "deck.slint";
@@ -38,6 +39,7 @@ export component DecksWindow inherits Window {
     in property <image> two-ahead;
     in property <image> two-played;
     in property <[string]> loop-sizes;
+    in property <[string]> section-names;
 
     in property <MixerControls> mixer;
     in property <[string]> effects;
@@ -80,10 +82,12 @@ export component DecksWindow inherits Window {
     public function open-notes(mix: int) { library.open-notes(mix); }
     public function close-notes() { library.close-notes(); }
     public function list-to-top() { library.to-top(); }
+    // If it is open for this deck.
+    public function close-section(deck: int) { if (labels.deck == deck) { labels.close(); } }
 
     property <float> scale: clamp(min(root.width / 1440px, root.height / 900px), 0.82, 1.4);
     property <bool> replaying: root.replay.on;
-    changed replaying => { Theme.replaying = root.replaying; }
+    changed replaying => { Theme.replaying = root.replaying; labels.close(); }
     init => { Theme.scale = root.scale; Theme.replaying = root.replaying; }
     changed scale => { Theme.scale = root.scale; }
 
@@ -105,6 +109,10 @@ export component DecksWindow inherits Window {
         key-pressed(e) => {
             if (e.text == Key.Escape && choices.open) {
                 choices.open = false;
+                return accept;
+            }
+            if (e.text == Key.Escape && labels.open) {
+                labels.close();
                 return accept;
             }
             if (e.text == Key.Escape && library.notes-open) {
@@ -265,6 +273,8 @@ export component DecksWindow inherits Window {
                 parts: root.parts-one;
                 pads: root.pads-one;
                 now: root.now[0];
+                correcting: labels.open && labels.deck == 1;
+                correct-section => { labels.show(1, root.now[0].section); }
             }
             Lane {
                 x: 0; y: root.lane;
@@ -276,6 +286,8 @@ export component DecksWindow inherits Window {
                 parts: root.parts-two;
                 pads: root.pads-two;
                 now: root.now[1];
+                correcting: labels.open && labels.deck == 2;
+                correct-section => { labels.show(2, root.now[1].section); }
             }
             Rectangle {
                 visible: root.tracks[0].loaded || root.tracks[1].loaded;
@@ -369,6 +381,15 @@ export component DecksWindow inherits Window {
             outputs: root.outputs;
             current: root.output;
             headphones: root.headphones;
+            closed => { keys.focus(); }
+        }
+        labels := Sections {
+            // In line with the label, and clear of both waveforms.
+            left: lanes.x + lanes.width / 2 + Theme.px(4);
+            top: lanes.y + lanes.height + Theme.px(5);
+            names: root.section-names;
+            parts-one: root.parts-one;
+            parts-two: root.parts-two;
             closed => { keys.focus(); }
         }
     }

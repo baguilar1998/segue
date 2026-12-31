@@ -7,6 +7,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
+use i_slint_backend_testing::ElementHandle;
 use segue::screen::{Request, Row, Screen};
 use segue::studio::{Changes, Studio, SAMPLE_RATE};
 use segue_library::Section;
@@ -368,6 +369,151 @@ fn a_recorded_mix_gets_notes_on_the_screen() {
         std::thread::sleep(Duration::from_millis(5));
         segue::frame(&studio, &screen);
     }
+    assert_eq!(studio.borrow_mut().status().message, None);
+}
+
+#[test]
+fn a_corrected_label_reaches_the_suggestion_and_the_notes() {
+    let folder = Folder::new();
+    for (name, note) in [("Alpha", 55.0), ("Bravo", 65.4)] {
+        wav(&folder.music().join(format!("{name}.wav")), 124.0, note);
+    }
+    let mut desk = Desk::open(&folder);
+    desk.studio.add_folder(folder.music());
+    desk.until("analysed", |d| {
+        d.rows.len() == 2 && d.rows.iter().all(|r| r.bpm.is_some())
+    });
+    desk.until("quiet", |d| d.studio.status().scanning.is_none());
+
+    // From here on it is the app as it runs, but for the window itself.
+    i_slint_backend_testing::init_no_event_loop();
+    let Desk { studio, .. } = desk;
+    let source = studio.booth().source();
+    let studio = Rc::new(RefCell::new(studio));
+    let screen = Screen::new({
+        let studio = studio.clone();
+        move |request| studio.borrow_mut().request(request)
+    })
+    .unwrap();
+    let size = slint::LogicalSize::new(1440.0, 900.0);
+    screen.window().set_size(size);
+    screen.window().show().unwrap();
+    let hear = |seconds: f64| {
+        let mut sound = vec![0.0; (seconds * f64::from(SAMPLE_RATE)) as usize * 2];
+        for part in sound.chunks_mut(512) {
+            (source.lock().unwrap())(part, 2);
+        }
+    };
+    let until = |what: &str, so: &dyn Fn() -> bool| {
+        let started = Instant::now();
+        loop {
+            segue::frame(&studio, &screen);
+            i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(1));
+            if so() {
+                return;
+            }
+            let message = studio.borrow_mut().status().message;
+            assert!(
+                started.elapsed() < Duration::from_secs(30),
+                "never {what}: {message:?}"
+            );
+            hear(0.005);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let ask = |request| studio.borrow_mut().request(request);
+    let act = |action| {
+        ask(Request::Action(action));
+        hear(0.02);
+    };
+    let there =
+        |label: &str| ElementHandle::find_by_accessible_label(screen.elements(), label).next();
+    let click = |label: &str| {
+        let element = there(label).unwrap_or_else(|| panic!("no {label}"));
+        element.mock_single_click(slint::platform::PointerEventButton::Left);
+    };
+    let label = |deck: u8, plays: &str| {
+        // The name is openDJ's guess, so it isn't looked at.
+        let all = ElementHandle::find_by_element_type_name(screen.elements(), "Press");
+        let labels = all.filter_map(|e| e.accessible_label());
+        let start = format!("Deck {deck} section: ");
+        let end = format!("{plays}. Click to correct.");
+        let mut labels = labels.filter(|l| l.starts_with(&start) && l.ends_with(&end));
+        labels.next().map(String::from)
+    };
+    segue::frame(&studio, &screen);
+    for deck in [1, 2] {
+        let row = usize::from(deck) - 1;
+        ask(Request::Load { deck, row });
+    }
+    until("loaded", &|| {
+        let views = studio.borrow().views().0;
+        views.iter().all(|d| d.loaded)
+    });
+
+    // Both from where they have bass.
+    act(Action::shared(Control::Crossfader, 0.5));
+    for deck in [1, 2] {
+        act(Action::deck(deck, Control::Seek, 36.0));
+    }
+    until("labelled", &|| {
+        label(1, "Drums and bass").is_some() && label(2, "Drums and bass").is_some()
+    });
+    ask(Request::Record(true));
+    for deck in [1, 2] {
+        ask(Request::Action(Action::deck(deck, Control::Play, 1.0)));
+    }
+    hear(8.0);
+    let clash = "Suggestion: Both basslines are playing. Turn down the low on deck";
+    let advice = || {
+        let all = ElementHandle::find_by_element_type_name(screen.elements(), "Rectangle");
+        let mut labels = all.filter_map(|e| e.accessible_label());
+        labels.any(|l| l.starts_with(clash))
+    };
+    until("advised", &advice);
+    ask(Request::Record(false));
+    segue::frame(&studio, &screen);
+    screen.show_mixes();
+    screen.open_notes(0);
+    let told = |words: &str| screen.notes().iter().any(|n| n.contains(words));
+    until("measured", &|| !screen.notes().is_empty());
+    assert!(
+        told("Both basslines played together"),
+        "{:?}",
+        screen.notes()
+    );
+
+    // The first track's bass was only a deep kick, says the DJ.
+    click(&label(1, "Drums and bass").unwrap());
+    segue::frame(&studio, &screen);
+    click("Bass plays in this section");
+    until("corrected", &|| label(1, "Drums only").is_some());
+    assert!(label(2, "Drums and bass").is_some(), "another track");
+    // Work in progress takes the suggestion's place for a moment.
+    until("quiet", &|| studio.borrow_mut().status().busy.is_none());
+    segue::frame(&studio, &screen);
+    assert!(!advice(), "one bassline is no clash");
+    assert!(!screen.notes().is_empty());
+    assert!(!told("Both basslines"), "{:?}", screen.notes());
+
+    // A replay of the mix shows it too.
+    ask(Request::Replay { mix: 0, from: 0.0 });
+    until("replaying", &|| {
+        studio.borrow().booth().replaying().is_some()
+    });
+    until("labelled", &|| label(1, "Drums only").is_some());
+    assert!(label(2, "Drums and bass").is_some());
+    ask(Request::StopReplay);
+    until("back", &|| studio.borrow().booth().replaying().is_none());
+
+    // And back to what Segue measured.
+    until("labelled", &|| label(1, "Drums only").is_some());
+    click(&label(1, "Drums only").unwrap());
+    segue::frame(&studio, &screen);
+    click("Undo my change");
+    until("undone", &|| label(1, "Drums and bass").is_some());
+    until("measured", &|| told("Both basslines played together"));
+    until("advised", &advice);
     assert_eq!(studio.borrow_mut().status().message, None);
 }
 

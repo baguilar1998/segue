@@ -7,7 +7,8 @@ use crate::Error;
 
 /// What each version of the database added. Never change one that has been
 /// released: add another.
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
     CREATE TABLE folders (path TEXT PRIMARY KEY) WITHOUT ROWID;
 
     -- One row per file.
@@ -56,7 +57,21 @@ const MIGRATIONS: &[&str] = &["
         seconds REAL NOT NULL,
         PRIMARY KEY (fingerprint, number)
     ) WITHOUT ROWID;
-"];
+",
+    "
+    -- What the DJ says a stretch of a sound is. No two of a sound overlap.
+    CREATE TABLE corrections (
+        fingerprint TEXT NOT NULL,
+        from_second REAL NOT NULL,
+        to_second REAL NOT NULL,
+        name TEXT NOT NULL,
+        drums INTEGER NOT NULL,         -- whether they play
+        bass INTEGER NOT NULL,
+        melody INTEGER NOT NULL,
+        PRIMARY KEY (fingerprint, from_second)
+    ) WITHOUT ROWID;
+",
+];
 
 /// Opens the database at `path`, bringing it up to date.
 pub fn open(path: &Path) -> Result<Connection, Error> {

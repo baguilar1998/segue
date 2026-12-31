@@ -14,6 +14,8 @@ pub enum Error {
     Unreadable(PathBuf, String),
     /// A hot cue that isn't a place in a track.
     BadCue,
+    /// A section that doesn't end after it starts.
+    BadSection,
 }
 
 impl fmt::Display for Error {
@@ -25,6 +27,7 @@ impl fmt::Display for Error {
             Error::Missing(p) => write!(f, "{} is missing", p.display()),
             Error::Unreadable(p, why) => write!(f, "can't use {}: {why}", p.display()),
             Error::BadCue => f.write_str("a hot cue must be at a time in the track"),
+            Error::BadSection => f.write_str("a section must end after it starts"),
         }
     }
 }

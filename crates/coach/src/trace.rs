@@ -8,7 +8,7 @@ use opendj_engine::loudness::LiveLoudness;
 use opendj_engine::Track;
 use segue_library::Section;
 use segue_mixlog::Mix;
-use segue_player::{DeckView, Moment, Tracks, Walk, STEP};
+use segue_player::{DeckView, Moment, OnDeck, Tracks, Walk, STEP};
 
 /// Engine steps between the points kept: about a tenth of a second.
 const APART: u64 = 64;
@@ -68,6 +68,7 @@ pub(crate) fn trace(
     start: u64,
     end: u64,
     tracks: &Tracks,
+    sections: impl Fn(&OnDeck) -> Result<Vec<Section>, String>,
     stop: &AtomicBool,
 ) -> Result<Trace, String> {
     let mut walk = Walk::new(mix, tracks, start, end)?;
@@ -119,13 +120,19 @@ pub(crate) fn trace(
         }
         last = Some(decks);
     }
-    let song = |(_, _, on): &(u64, u8, segue_player::OnDeck)| Song {
-        sections: segue_library::sections(&on.track),
-        track: on.track.clone(),
+    let song = |(_, _, on): &(u64, u8, OnDeck)| {
+        Ok(Song {
+            sections: sections(on)?,
+            track: on.track.clone(),
+        })
     };
     Ok(Trace {
         points,
-        songs: walk.loads().iter().map(song).collect(),
+        songs: walk
+            .loads()
+            .iter()
+            .map(song)
+            .collect::<Result<_, String>>()?,
     })
 }
 

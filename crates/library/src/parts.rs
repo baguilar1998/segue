@@ -7,6 +7,9 @@
 use opendj_engine::track::MarkerKind;
 use opendj_engine::{Track, WaveformBin};
 
+#[cfg(doc)]
+use crate::Library;
+
 /// Where the bass, middle and treble are in a slice of the waveform.
 const BASS: usize = 4;
 const MIDDLE: usize = 5;
@@ -29,6 +32,8 @@ pub struct Section {
     pub drums: bool,
     pub bass: bool,
     pub melody: bool,
+    /// Whether the DJ set this label, rather than the measurement.
+    pub corrected: bool,
 }
 
 impl Section {
@@ -47,10 +52,12 @@ struct Bar {
     melody: f32,
 }
 
-/// The parts of a track that has been analysed, in order. A new one starts
+/// The parts of a track that has been analysed, in order, as measured. Use
+/// [`Library::sections`] for what to show and act on: it has the DJ's
+/// corrections. A new one starts
 /// where openDJ found a phrase, and wherever something comes in or drops out
 /// for at least [`SHORTEST`] bars.
-pub fn sections(track: &Track) -> Vec<Section> {
+pub fn measured_sections(track: &Track) -> Vec<Section> {
     let bars = bars(track);
     if bars.is_empty() {
         return Vec::new();
@@ -96,6 +103,7 @@ pub fn sections(track: &Track) -> Vec<Section> {
                 drums: usual(|b| b.kick) > limits[0] || usual(|b| b.hats) > limits[1],
                 bass: usual(|b| b.bass) > limits[2],
                 melody: usual(|b| b.melody) > limits[3],
+                corrected: false,
             };
             match found[first..].last_mut() {
                 Some(last) if last.plays() == section.plays() => {}
