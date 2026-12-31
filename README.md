@@ -64,6 +64,18 @@ The first build downloads openDJ's source and takes several minutes. In the app,
 
 `cargo test --release --workspace` runs the tests. They use generated tracks, never real music.
 
+### Make a Mac app
+
+To open Segue with a double-click instead, run this in the project folder:
+
+```sh
+app/mac/make-app.sh
+```
+
+It makes `Segue.app` in the `target` folder. Drag it to Applications if you want to keep it. It works without the project folder, on macOS 14.2 or later and the same kind of chip as your Mac's. macOS may ask before Segue reads music in places such as Documents, Downloads or a USB drive. It can ask again after you build a new version.
+
+The app isn't notarised, which means Apple hasn't checked it. A copy you built yourself opens normally. If you send it to someone or they download it, macOS says it can't verify the app and won't open it. If they trust where it came from, they can go to System Settings, then Privacy & Security, and choose **Open Anyway**.
+
 ## Roadmap
 
 - [x] Prove that a saved mix replays exactly

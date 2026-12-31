@@ -1,0 +1,5 @@
+[env]
+# The oldest macOS that Segue runs on. cpal, which plays the sound, calls
+# AudioHardwareDestroyProcessTap: it came with 14.2, and without it the app
+# doesn't even start. Unset, the C++ parts would need this computer's macOS.
+MACOSX_DEPLOYMENT_TARGET = "14.2"
