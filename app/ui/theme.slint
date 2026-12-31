@@ -154,6 +154,38 @@ export struct NoteLine { heading: bool, at: string, what: string, hint: string, 
 // share.
 export struct ExportNow { words: string, running: bool, done: float }
 
+// A mix that has a blend in common with the one whose notes are open.
+export struct TakeLine { title: string, when: string, blends: string }
+
+// The search for those, and the two that are being compared.
+export struct Takes {
+    // Said above the list.
+    title: string,
+    looking: bool,
+    // What to do if there are none.
+    help: string,
+    // Said above the comparison, and when each of the two was recorded.
+    comparing: string,
+    older: string,
+    newer: string,
+}
+
+export enum Verdict { none, better, worse }
+
+// A blend's heading, one measure of it, or a remark when both sides are empty.
+export struct CompareLine {
+    heading: bool,
+    // The two tracks, or the measure.
+    name: string,
+    older: string,
+    newer: string,
+    older-at: string,
+    newer-at: string,
+    // The change in words: all of them in a heading.
+    change: string,
+    verdict: Verdict,
+}
+
 // The mix that is being replayed.
 export struct ReplayNow { on: bool, title: string, at: string, length: string, played: float }
 
@@ -193,6 +225,12 @@ export global Hands {
     callback close-notes();
     // From just before what a line of the notes is about.
     callback replay-note(line: int);
+    // Other mixes with a blend that is in the mix whose notes are open.
+    callback open-takes();
+    callback close-takes();
+    callback open-take(row: int);
+    // The older one, 0, or the newer, 1, from what a line is about.
+    callback replay-take(line: int, take: int);
     // A click on something that only shows a replay.
     callback locked();
     // The library's other tab was opened.

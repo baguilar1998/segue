@@ -24,6 +24,8 @@ use crate::steady::Steady;
 use crate::suggest::suggest;
 use crate::wave::{self, Zoom};
 
+mod compare;
+
 mod ui {
     #![allow(clippy::all, clippy::pedantic)]
     slint::include_modules!();
@@ -105,6 +107,12 @@ pub enum Request {
         mix: usize,
         title: String,
     },
+    /// Look for other mixes with a blend that is in this one, by its place in
+    /// the last [`Screen::set_mixes`]. [`Screen::set_takes`] shows them.
+    Takes {
+        mix: usize,
+    },
+    StopTakes,
     /// Join two saved mixes into a new one, the second after the first, by
     /// their places in the last [`Screen::set_mixes`].
     Join {
@@ -313,6 +321,7 @@ struct Inner {
     /// each line of them starts.
     noted: RefCell<Option<(u64, Vec<f64>)>>,
     notes: Rc<VecModel<NoteLine>>,
+    compare: compare::Compare,
     /// Where the DJ last sent the replay, shown until it gets there.
     skipping: Cell<Option<(f64, Instant)>>,
     searching: Cell<bool>,
@@ -355,6 +364,7 @@ impl Screen {
             lines: Rc::default(),
             noted: RefCell::default(),
             notes: Rc::default(),
+            compare: compare::Compare::default(),
             skipping: Cell::new(None),
             searching: Cell::new(false),
             notice: Timer::default(),
@@ -378,6 +388,7 @@ impl Screen {
         ui.set_section_names(names(segue_library::SECTION_NAMES.into_iter()));
         inner.show_summary();
         inner.listen();
+        inner.listen_for_takes();
         Ok(Self(inner))
     }
 
@@ -449,6 +460,7 @@ impl Screen {
                 .collect::<Vec<_>>(),
         );
         *inner.mixes.borrow_mut() = mixes;
+        inner.show_takes();
         inner.show_summary();
     }
 
@@ -798,16 +810,13 @@ impl Inner {
         });
         on!(on_close_notes, |me| *me.noted.borrow_mut() = None);
         on!(on_replay_note, |me, line| {
-            let place = me.noted.borrow().as_ref().and_then(|(id, times)| {
-                let at = times.get(line as usize)?;
-                // The list may have changed since the notes were opened.
-                let mixes = me.mixes.borrow();
-                Some((mixes.iter().position(|m| m.id == *id)?, *at))
-            });
+            let place = me
+                .noted
+                .borrow()
+                .as_ref()
+                .and_then(|(id, times)| Some((*id, *times.get(line as usize)?)));
             if let Some((mix, at)) = place {
-                let from = (at - LEAD).max(0.0);
-                me.skipping.set(Some((from, Instant::now())));
-                me.ask(Request::Replay { mix, from });
+                me.replay_from(mix, at);
             }
         });
         on!(on_locked, |me| me.tell(

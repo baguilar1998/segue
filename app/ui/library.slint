@@ -1,7 +1,9 @@
 import { ListView } from "std-widgets.slint";
-import { ExportNow, Hands, Line, MixLine, NoteLine, Theme } from "theme.slint";
+import { CompareLine, ExportNow, Hands, Line, MixLine, NoteLine, TakeLine, Takes, Theme } from "theme.slint";
 import { Exporter } from "export.slint";
 import { Choices, FocusRing, Key3D, Label, Pill, Press, Well } from "parts.slint";
+import { Empty, Heading, RowBack, Scrollbar, Table } from "table.slint";
+import { CompareTable, TakeTable } from "compare.slint";
 
 component LoadButton inherits Press {
     in property <int> deck;
@@ -21,108 +23,6 @@ component LoadButton inherits Press {
             horizontal-alignment: center;
         }
     }
-}
-
-// How far down a list is, and a way to get elsewhere quickly.
-component Scrollbar inherits Rectangle {
-    in property <length> all;
-    in property <length> page;
-    in property <length> at;
-    callback moved(at: length);
-    property <length> run: root.height - Theme.px(8) - thumb.height;
-    property <length> grabbed;
-    width: Theme.px(12);
-    thumb := Rectangle {
-        x: Theme.px(3);
-        width: Theme.px(5);
-        border-radius: self.width / 2;
-        height: max(Theme.px(28), (root.height - Theme.px(8)) * root.page / root.all);
-        y: Theme.px(4) + root.run * clamp(root.at / max(1px, root.all - root.page), 0, 1);
-        background: touch.has-hover || touch.pressed ? #6d7977 : #3a4342;
-    }
-    function go(y: length) {
-        root.moved((root.all - root.page) * clamp((y - root.grabbed - Theme.px(4)) / root.run, 0, 1));
-    }
-    touch := TouchArea {
-        pointer-event(e) => {
-            if (e.kind == PointerEventKind.down) {
-                root.grabbed = self.mouse-y >= thumb.y && self.mouse-y <= thumb.y + thumb.height ? self.mouse-y - thumb.y : thumb.height / 2;
-                root.go(self.mouse-y);
-            }
-        }
-        moved => { if (self.pressed) { root.go(self.mouse-y); } }
-    }
-}
-
-component Heading inherits Label {
-    color: Theme.soft;
-    font-size: Theme.small;
-}
-
-component Empty inherits VerticalLayout {
-    in property <string> title;
-    in property <string> help;
-    alignment: center;
-    spacing: Theme.px(4);
-    Label { text: root.title; font-size: Theme.pt(16); font-weight: 600; horizontal-alignment: center; }
-    Label { text: root.help; color: Theme.soft; horizontal-alignment: center; }
-}
-
-// A list with headings, a chosen row and keys to move it.
-component Table inherits Well {
-    in property <int> count;
-    in property <string> label;
-    in property <length> list-height;
-    in-out property <int> chosen: -1;
-    in-out property <length> list-y;
-    out property <length> head-height: Theme.px(28);
-    in property <length> row-height: Theme.px(32);
-    out property <length> side: Theme.px(16);
-    out property <length> gap: Theme.px(18);
-    callback entered(row: int);
-    callback renamed(row: int);
-    border-radius: Theme.px(14);
-    clip: true;
-
-    public function choose(row: int) {
-        if (root.count <= 0) { return; }
-        root.chosen = clamp(row, 0, root.count - 1);
-        // Before the window has a size there is no view to scroll.
-        if (root.list-height < root.row-height) { return; }
-        if (root.chosen * root.row-height < -root.list-y) {
-            root.list-y = -root.chosen * root.row-height;
-        } else if ((root.chosen + 1) * root.row-height > root.list-height - root.list-y) {
-            root.list-y = root.list-height - (root.chosen + 1) * root.row-height;
-        }
-    }
-
-    Rectangle { y: 0; height: root.head-height; background: #171b1b; }
-    keys := FocusScope {
-        y: root.head-height;
-        height: parent.height - self.y;
-        enabled: root.visible && root.count > 0;
-        focus-on-click: false;
-        accessible-role: AccessibleRole.list;
-        accessible-label: root.label;
-        key-pressed(e) => {
-            if (e.text == Key.DownArrow) { root.choose(root.chosen + 1); return accept; }
-            if (e.text == Key.UpArrow) { root.choose(root.chosen - 1); return accept; }
-            if (e.text == Key.PageDown) { root.choose(root.chosen + 10); return accept; }
-            if (e.text == Key.PageUp) { root.choose(root.chosen - 10); return accept; }
-            if (e.text == Key.Return && root.chosen >= 0) { root.entered(root.chosen); return accept; }
-            if (e.text == Key.F2 && root.chosen >= 0) { root.renamed(root.chosen); return accept; }
-            reject
-        }
-    }
-    @children
-    FocusRing { shown: keys.has-focus; radius: Theme.px(14); away: -2px; }
-}
-
-component RowBack inherits TouchArea {
-    in property <bool> chosen;
-    in property <length> side;
-    Rectangle { background: root.chosen ? #232a2a : root.has-hover ? #161a1a : transparent; }
-    Rectangle { y: parent.height - 1px; height: 1px; x: root.side; width: parent.width - 2 * self.x; background: #1b2020; }
 }
 
 component TrackTable inherits Table {
@@ -508,7 +408,13 @@ export component Library inherits Rectangle {
     in property <ExportNow> export;
     // Where the file is concerns the DJ wherever they are by then.
     property <bool> exported: root.export.words != "" && (!root.export.running || exporter.visible);
+    in property <[TakeLine]> takes;
+    in property <Takes> looking;
+    in property <[CompareLine]> compared;
     out property <bool> notes-open;
+    // Over the notes, and the comparison over those.
+    out property <bool> takes-open;
+    out property <bool> compare-open;
     in property <string> summary;
     // Something the DJ has to know, such as why a track didn't load.
     in property <string> notice;
@@ -530,15 +436,52 @@ export component Library inherits Rectangle {
         Hands.open-notes(mix);
     }
     public function close-notes() {
+        root.close-takes();
         if (root.notes-open) {
             root.notes-open = false;
             Hands.close-notes();
+        }
+    }
+    public function open-takes() {
+        take-table.chosen = -1;
+        take-table.list-y = 0;
+        root.takes-open = true;
+        Hands.open-takes();
+    }
+    public function close-takes() {
+        root.compare-open = false;
+        if (root.takes-open) {
+            root.takes-open = false;
+            Hands.close-takes();
+        }
+    }
+    public function open-take(row: int) {
+        compare-table.chosen = -1;
+        compare-table.list-y = 0;
+        root.compare-open = true;
+        Hands.open-take(row);
+    }
+    // One step at a time. The list below keeps the keyboard if this one had it.
+    public function back() {
+        if (root.compare-open) {
+            root.compare-open = false;
+            if (compare-table.focused) { take-table.take-focus(); }
+        } else if (root.takes-open) {
+            root.close-takes();
+            if (take-table.focused) { note-table.take-focus(); }
+        } else {
+            root.close-notes();
+            if (note-table.focused) { mix-table.take-focus(); }
         }
     }
     public function to-top() { track-table.list-y = 0; track-table.chosen = -1; }
     public function move-selection(by: int) {
         if (root.tab == 0) {
             track-table.choose(track-table.chosen < 0 ? 0 : track-table.chosen + by);
+        } else if (root.compare-open) {
+            compare-table.choose(compare-table.chosen < 0 ? 0 : compare-table.chosen + by);
+        } else if (root.takes-open) {
+            take-table.choose(take-table.chosen < 0 ? 0 : take-table.chosen + by);
         } else if (root.notes-open) {
             note-table.choose(note-table.chosen < 0 ? 0 : note-table.chosen + by);
         } else {
@@ -627,10 +570,10 @@ export component Library inherits Rectangle {
         }
         Label {
             x: (root.tab == 0 ? field.x + field.width : tabs.width) + Theme.px(16);
-            width: (root.notes-open ? back.x : root.tab == 1 ? exporter.x : add.x) - self.x - Theme.px(16);
+            width: (other.visible ? other.x : root.notes-open ? back.x : root.tab == 1 ? exporter.x : add.x) - self.x - Theme.px(16);
             height: parent.height;
             property <bool> joining: root.tab == 1 && mix-table.joining >= 0;
-            text: self.joining ? "Now add the mix that comes next. It has to start with the track this one ends with." : root.notice != "" ? root.notice : root.exported ? root.export.words : root.notes-open ? "Notes on " + root.noted : root.summary;
+            text: self.joining ? "Now add the mix that comes next. It has to start with the track this one ends with." : root.notice != "" ? root.notice : root.exported ? root.export.words : root.compare-open ? root.looking.comparing : root.takes-open ? root.looking.title : root.notes-open ? "Notes on " + root.noted : root.summary;
             color: self.joining || ((root.notes-open || root.exported) && root.notice == "") ? Theme.ink : root.notice != "" ? Theme.coral : Theme.soft;
         }
         add := Pill {
@@ -651,6 +594,21 @@ export component Library inherits Rectangle {
             now: root.export;
             mix: mix-table.chosen;
         }
+        other := Pill {
+            x: back.x - self.width - Theme.px(8);
+            width: self.preferred-width;
+            height: parent.height;
+            side: Theme.px(16);
+            visible: root.notes-open && !root.takes-open && root.note-count > 0;
+            enabled: self.visible;
+            text: "Compare with…";
+            label: "Compare with another take";
+            clicked => {
+                root.open-takes();
+                // Only when it was pressed with the keyboard.
+                if (self.focused) { take-table.take-focus(); }
+            }
+        }
         back := Pill {
             x: parent.width - self.width;
             width: self.preferred-width;
@@ -658,9 +616,9 @@ export component Library inherits Rectangle {
             side: Theme.px(16);
             visible: root.notes-open;
             enabled: self.visible;
-            text: "Back to mixes";
-            label: "Back to mixes";
-            clicked => { root.close-notes(); }
+            text: root.compare-open ? "Back to takes" : root.takes-open ? "Back to notes" : "Back to mixes";
+            label: self.text;
+            clicked => { root.back(); }
         }
     }
 
@@ -684,11 +642,31 @@ export component Library inherits Rectangle {
         noted(i) => { root.open-notes(i); }
     }
     note-table := NoteTable {
-        visible: root.notes-open;
+        visible: root.notes-open && !root.takes-open;
         y: root.bar-height + Theme.px(8);
         height: root.height - self.y;
         notes: root.notes;
         count: root.note-count;
         measuring: root.measuring;
+    }
+    take-table := TakeTable {
+        visible: root.takes-open && !root.compare-open;
+        y: root.bar-height + Theme.px(8);
+        height: root.height - self.y;
+        takes: root.takes;
+        count: root.takes.length;
+        looking: root.looking;
+        picked(i) => {
+            root.open-take(i);
+            if (self.focused) { compare-table.take-focus(); }
+        }
+    }
+    compare-table := CompareTable {
+        visible: root.compare-open;
+        y: root.bar-height + Theme.px(8);
+        height: root.height - self.y;
+        lines: root.compared;
+        count: root.compared.length;
+        looking: root.looking;
     }
 }

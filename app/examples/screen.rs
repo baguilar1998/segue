@@ -7,7 +7,8 @@
 //! `--size 1440x900`, `--scale 2` and `--state playing|empty|long|problem|
 //! found|sweep|mixes|no-mixes|replay|skip|busy|
 //! start|swap|drift|notes|measuring|no-blends|failed|note-replay|corrected|
-//! exporting|exported`
+//! exporting|exported|
+//! takes|no-takes|looking|compare|compare-long|compare-replay`
 //! say of what, `--browse 40` which row to choose and `--click 300,200` where to
 //! click first. `--cost` measures how long frames take.
 
@@ -18,7 +19,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use segue::screen::{Exporting, MixRow, Replaying, Request, Row, Screen, Status, TrackInfo};
-use segue_coach::{About, Bass, Beats, Blend, Facts, Help, Note, Start, Volume};
+use segue::takes::{Found, Take};
+use segue_coach::{
+    compare, About, Bass, Beats, Blend, Facts, Help, Keys, Note, Start, Tempo, Volume,
+};
 use segue_library::Section;
 use segue_mixlog::{Action, Control, Value};
 use segue_player::{DeckView, MixerView};
@@ -101,6 +105,26 @@ fn main() -> Result<(), Box<dyn Error>> {
             "no-blends" => screen.set_notes(id, Some(Arc::default())),
             "failed" => screen.set_notes(id, None),
             _ => screen.set_notes(id, Some(Arc::new(blends()))),
+        }
+    }
+
+    if let "takes" | "no-takes" | "looking" | "compare" | "compare-long" | "compare-replay" =
+        args.state.as_str()
+    {
+        screen.open_notes(0);
+        screen.set_notes(5, Some(Arc::new(blends())));
+        screen.open_takes();
+        screen.set_takes(Found {
+            mix: 5,
+            takes: match args.state.as_str() {
+                "no-takes" | "looking" => Vec::new(),
+                state => takes(state == "compare-long"),
+            },
+            looking: args.state == "looking",
+            failed: usize::from(args.state == "no-takes"),
+        });
+        if args.state.starts_with("compare") {
+            screen.open_take(0);
         }
     }
 
@@ -196,15 +220,18 @@ fn capture(args: Args, screen: Screen, engine: Rc<RefCell<Engine>>) -> Result<()
                     println!("drawing {}", spread(&mut frames.borrow_mut()));
                     slint::quit_event_loop().ok();
                 }
-            } else if count == 3 {
-                // Moves the choice as a controller's browse knob would.
-                screen.move_selection(args.browse);
-            } else if let (4, Some((x, y))) = (count, args.click) {
+            } else if count == 8 {
+                // Sizes have settled. Moves the choice as a controller's browse
+                // knob would.
+                // The first turn only chooses the first row.
+                screen.move_selection(1);
+                screen.move_selection(args.browse - 1);
+            } else if let (9, Some((x, y))) = (count, args.click) {
                 // Its requests need the engine.
                 drop(engine);
                 click(&screen, slint::LogicalPosition::new(x, y));
-            } else if count == 8 {
-                // By now sizes have settled and waveforms are drawn to them.
+            } else if count == 13 {
+                // By now waveforms are drawn to them.
                 *result.borrow_mut() = save(&screen, args.shot.as_deref().unwrap_or_default());
                 slint::quit_event_loop().ok();
             }
@@ -340,7 +367,8 @@ impl Engine {
                 .collect(),
             mixes: MIXES
                 .iter()
-                .zip(1..)
+                // The newest has the highest number, as real ones do.
+                .zip((1..=5).rev())
                 .map(|(&(title, when, tracks, length), id)| MixRow {
                     id,
                     title: title.into(),
@@ -454,10 +482,11 @@ impl Engine {
                 });
             }
             "measuring" => engine.status.busy = Some("Measuring the mix".into()),
-            "replay" | "skip" | "note-replay" => {
+            "looking" => engine.status.busy = Some("Looking for other takes".into()),
+            "replay" | "skip" | "note-replay" | "compare-replay" => {
                 engine.status.recording = None;
                 engine.status.replay = Some(Replaying {
-                    id: 1,
+                    id: 5,
                     title: "Friday warm-up".into(),
                     at: 512.0,
                     length: 1412.0,
@@ -568,6 +597,12 @@ impl Engine {
                 self.mixes[mix].title = title;
                 screen.set_mixes(self.mixes.clone());
             }
+            Request::Takes { mix } => screen.set_takes(Found {
+                mix: self.mixes[mix].id,
+                takes: takes(false),
+                ..Found::default()
+            }),
+            Request::StopTakes => {}
             Request::Join { first, second } => {
                 let (a, b) = (&self.mixes[first], &self.mixes[second]);
                 let joined = MixRow {
@@ -724,6 +759,7 @@ fn blends() -> Vec<Blend> {
     let blend = |from: &str, to: &str, start, end, notes| Blend {
         from: from.into(),
         to: to.into(),
+        sounds: [from, to].map(String::from),
         start,
         end,
         facts: known.clone(),
@@ -782,6 +818,95 @@ fn blends() -> Vec<Blend> {
         blend("Glass Floor", "Paper Moon", 698.0, 745.0, Vec::new()),
         unsure,
     ]
+}
+
+/// Other takes of a blend in the first mix. The long one has the longest
+/// words there are, and more than one blend.
+fn takes(long: bool) -> Vec<Arc<Take>> {
+    let blend = |start, length, facts| Blend {
+        from: "Night Bus".into(),
+        to: "Glass Floor".into(),
+        sounds: ["1", "2"].map(String::from),
+        start,
+        end: start + length,
+        facts,
+        notes: Vec::new(),
+    };
+    let facts = |beats, bass, bars: i32, dip, step, bpm, clash| Facts {
+        beats: Some(Beats {
+            average: beats,
+            apart: 6.0,
+            apart_at: 318.0,
+            ..Beats::default()
+        }),
+        bass: Some(Bass {
+            together: bass,
+            longest: bass,
+            at: 331.0,
+        }),
+        start: Some(Start {
+            at: 312.0,
+            bars,
+            beats: f64::from(bars) * 4.0,
+            on_phrase: false,
+        }),
+        volume: Some(Volume {
+            before: Some(-9.0),
+            after: Some(-9.0 + step),
+            lowest: -9.0 + f64::min(step, 0.0) - dip,
+            lowest_at: 340.0,
+            faders: dip,
+            alike: true,
+        }),
+        tempo: Some(Tempo {
+            bpm: [127.6, bpm],
+            stretch: [0.0, bpm / 127.6 - 1.0],
+            fits: true,
+        }),
+        keys: Some(Keys {
+            keys: ["10A", "12B"].map(String::from),
+            fit: false,
+            melodies: clash,
+            at: 338.0,
+        }),
+    };
+    let [mut older, newer] = if long {
+        [
+            facts(0.012, 0.0, 0, 0.0, 0.4, 127.6, 0.0),
+            facts(0.238, 126.0, -4, 14.0, -12.0, 138.4, 124.0),
+        ]
+    } else {
+        [
+            facts(0.041, 4.0, 1, 7.0, 0.2, 127.6, 0.0),
+            facts(0.009, 16.0, 0, 0.5, -0.4, 127.6, 3.0),
+        ]
+    };
+    if !long {
+        older.keys = None;
+    }
+    let (mut before, mut after) = (
+        vec![blend(62.0, 31.0, older)],
+        vec![blend(312.0, 62.0, newer)],
+    );
+    if long {
+        let same = blend(1130.0, 31.0, after[0].facts.clone());
+        let mut other = Blend {
+            from: "Paper Moon (Extended Sunrise Mix, 2024 Remaster)".into(),
+            to: "The Long Way Round to the Harbour (The Midnight Orchestra Remix)".into(),
+            sounds: ["3", "4"].map(String::from),
+            ..same.clone()
+        };
+        before.push(other.clone());
+        other.facts = before[0].facts.clone();
+        after.extend([other, same]);
+    }
+    let take = |mix, before: &[Blend]| {
+        Arc::new(Take {
+            mixes: [5, mix],
+            comparison: compare(before, &after),
+        })
+    };
+    vec![take(4, &before), take(2, &before)]
 }
 
 /// A track with an intro, drops and breaks, drawn from sums.

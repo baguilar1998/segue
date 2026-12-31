@@ -379,6 +379,13 @@ These limits are starting points. Tune them on rated mixes, and make them adjust
 
 Every kind of note also says why it matters and how to do what it suggests. Those lines are written by hand, in `crates/coach/src/notes.rs`. We tried the language model that comes with macOS instead: when held to what was measured it only repeated the note, and in its own words it gave wrong advice.
 
+**Comparing two takes.** The notes on a mix lead to every other mix with the same blend: the same two tracks, by their sound, in the same order. The older take is on the left and the newer on the right. A measure is only called better or worse if both of these hold:
+
+- **It is more than the measurement can be wrong by.** That is 20 ms for beats, a bar (at least 2 seconds) for basslines and melodies, half a bar for the start, 3 dB for volume and 0.5% for tempos.
+- **A listener could notice it in at least one take.** These are the limits the notes use.
+
+A longer or shorter blend is shown as just that, since neither is better.
+
 ### "Can these two tracks be mixed?"
 
 No pair is truly impossible, since a hard cut always works. The app answers a narrower question: can they *blend*, using these files?

@@ -688,3 +688,166 @@ fn a_mix_without_its_music_says_what_is_missing() {
     );
     assert!(desk.studio.status().replay.is_none());
 }
+
+#[test]
+fn two_takes_of_a_blend_are_compared_on_the_screen() {
+    let folder = Folder::new();
+    for (name, note) in [("Alpha", 55.0), ("Bravo", 65.4), ("Charlie", 49.0)] {
+        wav(&folder.music().join(format!("{name}.wav")), 124.0, note);
+    }
+    let mut desk = Desk::open(&folder);
+    desk.studio.add_folder(folder.music());
+    desk.until("analysed", |d| {
+        d.rows.len() == 3 && d.rows.iter().all(|r| r.bpm.is_some())
+    });
+    desk.until("quiet", |d| d.studio.status().scanning.is_none());
+
+    // Alpha into another, from where both have bass: how far behind it is, and
+    // whether its bass is down.
+    let take = |desk: &mut Desk, row: usize, late: f64, low: f64| {
+        desk.studio.request(Request::Load { deck: 1, row: 0 });
+        desk.studio.request(Request::Load { deck: 2, row });
+        let title = desk.rows[row].title.clone();
+        desk.until("loaded", |d| {
+            // The titles alone may still be from the last take.
+            d.studio.status().busy.is_none() && d.titles[1].as_ref() == Some(&title)
+        });
+        desk.act(Action::shared(Control::Crossfader, 0.5));
+        desk.act(Action::deck(2, Control::EqLow, low));
+        desk.act(Action::deck(1, Control::Seek, 36.0));
+        desk.act(Action::deck(2, Control::Seek, 36.0 - late));
+        // Mixes are numbered by the millisecond.
+        std::thread::sleep(Duration::from_millis(5));
+        desk.studio.request(Request::Record(true));
+        for deck in [1, 2] {
+            let play = Action::deck(deck, Control::Play, 1.0);
+            desk.studio.request(Request::Action(play));
+        }
+        desk.hear(8.0);
+        desk.act(Action::deck(1, Control::Play, 0.0));
+        desk.hear(3.0);
+        desk.studio.request(Request::Record(false));
+        desk.act(Action::deck(2, Control::Play, 0.0));
+        assert_eq!(desk.message(), None);
+    };
+    take(&mut desk, 1, 0.060, 0.0);
+    take(&mut desk, 1, 0.0, 0.5);
+    // Another blend, so this one isn't offered. Its music is gone too, which
+    // is no reason to stop looking.
+    take(&mut desk, 2, 0.0, 0.5);
+    fs::remove_file(folder.music().join("Charlie.wav")).unwrap();
+
+    // From here on it is the app as it runs, but for the window itself.
+    i_slint_backend_testing::init_no_event_loop();
+    let Desk { studio, .. } = desk;
+    let studio = Rc::new(RefCell::new(studio));
+    let screen = Screen::new({
+        let studio = studio.clone();
+        move |request| studio.borrow_mut().request(request)
+    })
+    .unwrap();
+    let until = |what: &str, so: &dyn Fn() -> bool| {
+        let started = Instant::now();
+        while !so() {
+            // One would be gone again before the time is up.
+            let message = studio.borrow_mut().status().message;
+            assert_eq!(message, None, "not {what}");
+            assert!(started.elapsed() < Duration::from_secs(30), "never {what}");
+            std::thread::sleep(Duration::from_millis(5));
+            segue::frame(&studio, &screen);
+        }
+    };
+    screen.show_mixes();
+    segue::frame(&studio, &screen);
+    // The newest is first in the list.
+    screen.open_notes(1);
+    until("measured", &|| !screen.notes().is_empty());
+    screen.open_takes();
+    until("found", &|| studio.borrow_mut().status().busy.is_none());
+    let takes = screen.takes();
+    assert_eq!(takes.len(), 1, "{takes:?}");
+    assert!(takes[0].ends_with("Alpha into Bravo"), "{takes:?}");
+    assert_eq!(studio.borrow_mut().status().message, None);
+
+    screen.open_take(0);
+    let lines = screen.comparison();
+    let heading = "Alpha into Bravo. . . Beats closer, basslines overlap longer";
+    assert_eq!(lines[0], heading, "{lines:?}");
+    assert!(
+        lines[1].starts_with("Beats. ") && lines[1].ends_with("Better"),
+        "{lines:?}"
+    );
+    assert_eq!(
+        lines[2],
+        "Basslines. Never overlapped. Overlapped for 8 s. Worse"
+    );
+    // Everything else was the same in both.
+    let rest = &lines[3..];
+    assert_eq!(rest.len(), 6, "{lines:?}");
+    let changed = |l: &&String| l.ends_with("Better") || l.ends_with("Worse");
+    assert_eq!(rest.iter().find(changed), None);
+
+    // Each side replays its own take: the older one is the last in the list.
+    let ids: Vec<u64> = {
+        let studio = studio.borrow();
+        let (mixes, _) = studio.booth().shelf().mixes().unwrap();
+        mixes.iter().map(|m| m.id).collect()
+    };
+    for (side, id) in [(0, ids[2]), (1, ids[1])] {
+        screen.replay_take(2, side);
+        until("replaying", &|| {
+            let replay = studio.borrow().booth().replaying();
+            replay.is_some_and(|(mix, _)| mix.id == id)
+        });
+    }
+    assert_eq!(studio.borrow_mut().status().message, None);
+
+    // The DJ says that Alpha has no bass at all, and then takes it back. The
+    // comparison that is open follows.
+    studio.borrow_mut().request(Request::StopReplay);
+    let alpha = studio.borrow().booth().deck(1).unwrap();
+    let mut heard = segue_library::measured_sections(&alpha.track);
+    heard.retain(|s| s.bass);
+    assert!(!heard.is_empty());
+    for section in &heard {
+        let section = segue_library::Section {
+            bass: false,
+            ..section.clone()
+        };
+        studio
+            .borrow_mut()
+            .request(Request::Correct { deck: 1, section });
+    }
+    until("compared again", &|| {
+        screen.comparison()[0].ends_with(". Beats closer")
+    });
+    let never = "Basslines. Never overlapped. Never overlapped. About the same";
+    assert!(screen.comparison().iter().any(|l| l == never));
+    until("found again", &|| {
+        studio.borrow_mut().status().busy.is_none()
+    });
+    assert_eq!(screen.takes(), takes);
+    for &segue_library::Section { start, end, .. } in &heard {
+        let undo = Request::UndoCorrection {
+            deck: 1,
+            start,
+            end,
+        };
+        studio.borrow_mut().request(undo);
+    }
+    until("compared as before", &|| screen.comparison() == lines);
+    until("quiet", &|| studio.borrow_mut().status().busy.is_none());
+
+    // The one without its music says so, and closes what was open on it.
+    screen.open_notes(0);
+    screen.open_takes();
+    let started = Instant::now();
+    while studio.borrow_mut().status().message.is_none() {
+        assert!(started.elapsed() < Duration::from_secs(30));
+        std::thread::sleep(Duration::from_millis(5));
+        segue::frame(&studio, &screen);
+    }
+    let message = studio.borrow_mut().status().message.unwrap();
+    assert!(message.contains("Charlie"), "{message}");
+    assert_eq!(screen.takes(), [""; 0]);
+}
