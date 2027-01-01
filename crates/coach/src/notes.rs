@@ -3,7 +3,7 @@
 //! The titles are left out, as there can be little room for them: "the new
 //! track" is the one that came in.
 
-use crate::measure::{Beats, Facts, Start, FLAM};
+use crate::measure::{Beats, Effect, Facts, Start, FLAM};
 
 /// Facts that lasted for less than this aren't worth a note, in seconds.
 pub(crate) const BRIEF: f64 = 2.0;
@@ -26,6 +26,7 @@ pub enum About {
     Volume,
     Tempo,
     Keys,
+    Effects,
 }
 
 /// One thing that happened in a blend.
@@ -105,6 +106,55 @@ const STRETCHED: Help = Help {
     how: "The track list shows the BPM of each one.",
 };
 
+/// What a listener hears of each beat effect that stays on.
+const EFFECTS: [(&str, &str); 9] = [
+    (
+        "echo",
+        "The repeats pile up over each new kick, so the track sounds blurred.",
+    ),
+    (
+        "reverb",
+        "Kicks and vocals blur together, so the track sounds far away.",
+    ),
+    (
+        "trans",
+        "The sound keeps cutting in and out, so the track never flows.",
+    ),
+    (
+        "ping_pong",
+        "The repeats pile up on both sides, so the track sounds blurred.",
+    ),
+    (
+        "flanger",
+        "The sweep never stops, so listeners don't hear the track as it is.",
+    ),
+    (
+        "phaser",
+        "The sweep never stops, so listeners don't hear the track as it is.",
+    ),
+    (
+        "roll",
+        "The same moment repeats, so the track never moves on.",
+    ),
+    (
+        "brake",
+        "The brake stops the sound, so listeners hear silence.",
+    ),
+    (
+        "noise",
+        "The hiss stays on top of the track and covers its detail.",
+    ),
+];
+const SWITCH_OFF: &str = "On the DDJ-FLX4, press Beat FX ON/OFF. Its light goes out.";
+const NO_LOWS: Help = Help {
+    why: "The filter takes the bass away, so the new track sounds thin.",
+    how: "On the DDJ-FLX4 it is the CFX knob. The middle is off.",
+};
+const NO_HIGHS: Help = Help {
+    why: "The filter takes the highs away, so the new track sounds dull.",
+    how: NO_LOWS.how,
+};
+
 pub(crate) fn notes(facts: &Facts, start: f64, end: f64) -> Vec<Note> {
     let mut notes = Vec::new();
     let mut say = |about, at, what: String, hint: String, help| {
@@ -174,6 +224,10 @@ pub(crate) fn notes(facts: &Facts, start: f64, end: f64) -> Vec<Note> {
                 );
             }
         }
+    }
+    for e in facts.effects.iter().flatten().filter(|e| e.left_on()) {
+        let (what, hint, help) = left_on(e);
+        say(About::Effects, end, what, hint, help);
     }
     if let Some(k) = &facts.keys {
         if !k.fit && k.melodies >= MELODIES {
@@ -292,14 +346,46 @@ fn phrase(s: &Start) -> (String, String, Help) {
     }
 }
 
+fn left_on(e: &Effect) -> (String, String, Help) {
+    let bars = e.after;
+    if e.name == "filter" {
+        return (
+            format!("The new track stayed filtered for {bars:.0} bars after the blend"),
+            "Turn the filter back to the middle as the old track goes out".into(),
+            if e.knob > 0.5 { NO_LOWS } else { NO_HIGHS },
+        );
+    }
+    let why = EFFECTS.iter().find(|w| w.0 == e.name).map_or("", |w| w.1);
+    (
+        format!(
+            "{} stayed on the new track for {bars:.0} bars after the blend",
+            e.title()
+        ),
+        "Switch it off as the old track goes out".into(),
+        Help {
+            why,
+            how: SWITCH_OFF,
+        },
+    )
+}
+
+impl Effect {
+    /// Its name as the screen has it, such as "Ping pong".
+    pub(crate) fn title(&self) -> String {
+        let (first, rest) = self.name.split_at(self.name.len().min(1));
+        first.to_uppercase() + &rest.replace('_', " ")
+    }
+}
+
 impl Facts {
     /// What a blend is checked for, and whether that could be done.
-    pub fn checked(&self) -> [(&'static str, bool); 4] {
+    pub fn checked(&self) -> [(&'static str, bool); 5] {
         [
             ("beats", self.beats.is_some()),
             ("basslines", self.bass.is_some()),
             ("start", self.start.is_some()),
             ("volume", self.volume.is_some()),
+            ("effects", self.effects.is_some()),
         ]
     }
 }

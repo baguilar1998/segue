@@ -370,12 +370,13 @@ A language model reading a log can't hear your mix, and will invent confident fe
 
 These limits are starting points. Tune them on rated mixes, and make them adjustable: a clash can be deliberate.
 
-**Built so far.** `crates/coach` measures the beats, basslines, phrases, volume, tempo and keys, and writes a note only when it is sure. That made some limits wider than in the table:
+**Built so far.** `crates/coach` measures the beats, basslines, phrases, volume, tempo, keys and effects, and writes a note only when it is sure. That made some limits wider than in the table:
 
 - **Beats:** a note from 20 ms apart for 2 seconds. Found beats can be some milliseconds out, so it also checks that both tracks have a hit where their beats should be, and says nothing if not.
 - **Basslines:** a note from 2 seconds. Sections are only known to the nearest bar, and a deep kick can pass for bass.
 - **Loudness:** a note on drops of 4 dB that the faders made, and on tracks 3 dB apart where the same things play in both.
 - **Keys:** a note only if both melodies play for 8 seconds. Vocals can't be told from melody yet.
+- **Effects left on:** a note when a beat effect or the filter stays on the new track for more than 8 and a half bars after the old one has gone, with no hand on it. DJs often hold an effect until the next phrase, which is at most 8 bars away. A mix that ends sooner with the effect still on counts as not measured. EQ isn't checked yet.
 
 Every kind of note also says why it matters and how to do what it suggests. Those lines are written by hand, in `crates/coach/src/notes.rs`. We tried the language model that comes with macOS instead: when held to what was measured it only repeated the note, and in its own words it gave wrong advice.
 
@@ -385,6 +386,8 @@ Every kind of note also says why it matters and how to do what it suggests. Thos
 - **A listener could notice it in at least one take.** These are the limits the notes use.
 
 A longer or shorter blend is shown as just that, since neither is better.
+
+Effects are only compared if one of the takes left one on, so that the list stays short.
 
 ### "Can these two tracks be mixed?"
 

@@ -20,7 +20,7 @@ use segue_mixlog::Mix;
 use segue_player::{OnDeck, Tracks};
 
 pub use compare::{compare, Change, Comparison, Measure, Retake, Row};
-pub use measure::{Bass, Beats, Facts, Keys, Start, Tempo, Volume};
+pub use measure::{Bass, Beats, Effect, Facts, Keys, Start, Tempo, Volume};
 pub use notes::{About, Help, Note};
 
 /// Both decks heard at once.

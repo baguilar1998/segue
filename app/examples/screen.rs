@@ -6,7 +6,7 @@
 //! `--shot out.png` saves a picture instead, from a window that is never seen.
 //! `--size 1440x900`, `--scale 2` and `--state playing|empty|long|problem|
 //! found|sweep|mixes|no-mixes|replay|skip|busy|
-//! start|swap|drift|notes|measuring|no-blends|failed|note-replay|corrected|
+//! start|swap|drift|notes|effects|measuring|no-blends|failed|note-replay|corrected|
 //! exporting|exported|
 //! takes|no-takes|looking|compare|compare-long|compare-replay`
 //! say of what, `--browse 40` which row to choose and `--click 300,200` where to
@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use segue::screen::{Exporting, MixRow, Replaying, Request, Row, Screen, Status, TrackInfo};
 use segue::takes::{Found, Take};
 use segue_coach::{
-    compare, About, Bass, Beats, Blend, Facts, Help, Keys, Note, Start, Tempo, Volume,
+    compare, About, Bass, Beats, Blend, Effect, Facts, Help, Keys, Note, Start, Tempo, Volume,
 };
 use segue_library::Section;
 use segue_mixlog::{Action, Control, Value};
@@ -97,13 +97,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     {
         screen.show_mixes();
     }
-    if let "notes" | "measuring" | "no-blends" | "failed" | "note-replay" = args.state.as_str() {
+    if let "notes" | "effects" | "measuring" | "no-blends" | "failed" | "note-replay" =
+        args.state.as_str()
+    {
         screen.open_notes(0);
         let id = engine.borrow().mixes[0].id;
         match args.state.as_str() {
             "measuring" => {}
             "no-blends" => screen.set_notes(id, Some(Arc::default())),
             "failed" => screen.set_notes(id, None),
+            "effects" => screen.set_notes(id, Some(Arc::new(vec![left_on()]))),
             _ => screen.set_notes(id, Some(Arc::new(blends()))),
         }
     }
@@ -754,6 +757,7 @@ fn blends() -> Vec<Blend> {
         bass: Some(Bass::default()),
         start: Some(Start::default()),
         volume: Some(Volume::default()),
+        effects: Some(Vec::new()),
         ..Facts::default()
     };
     let blend = |from: &str, to: &str, start, end, notes| Blend {
@@ -774,6 +778,7 @@ fn blends() -> Vec<Blend> {
     );
     unsure.facts.beats = None;
     unsure.facts.start = None;
+    unsure.facts.effects = None;
     vec![
         blend(
             "Night Bus",
@@ -818,6 +823,33 @@ fn blends() -> Vec<Blend> {
         blend("Glass Floor", "Paper Moon", 698.0, 745.0, Vec::new()),
         unsure,
     ]
+}
+
+/// A blend that left effects on, with the longest words there are for that.
+fn left_on() -> Blend {
+    let note = |what: &str, hint: &str, why, how| Note {
+        about: About::Effects,
+        at: 374.0,
+        what: what.into(),
+        hint: hint.into(),
+        help: Help { why, how },
+    };
+    let mut blend = blends().remove(0);
+    blend.notes = vec![
+        note(
+            "Ping pong stayed on the new track for 124 bars after the blend",
+            "Switch it off as the old track goes out",
+            "The repeats pile up over each new kick, so the track sounds blurred.",
+            "On the DDJ-FLX4, press Beat FX ON/OFF. Its light goes out.",
+        ),
+        note(
+            "The new track stayed filtered for 124 bars after the blend",
+            "Turn the filter back to the middle as the old track goes out",
+            "The filter takes the highs away, so the new track sounds dull.",
+            "On the DDJ-FLX4 it is the CFX knob. The middle is off.",
+        ),
+    ];
+    blend
 }
 
 /// Other takes of a blend in the first mix. The long one has the longest
@@ -869,8 +901,9 @@ fn takes(long: bool) -> Vec<Arc<Take>> {
             melodies: clash,
             at: 338.0,
         }),
+        effects: Some(Vec::new()),
     };
-    let [mut older, newer] = if long {
+    let [mut older, mut newer] = if long {
         [
             facts(0.012, 0.0, 0, 0.0, 0.4, 127.6, 0.0),
             facts(0.238, 126.0, -4, 14.0, -12.0, 138.4, 124.0),
@@ -883,6 +916,17 @@ fn takes(long: bool) -> Vec<Arc<Take>> {
     };
     if !long {
         older.keys = None;
+    }
+    let ping_pong = |bars| Effect {
+        name: "ping_pong",
+        on_new: true,
+        after: bars,
+        alone: bars,
+        ..Effect::default()
+    };
+    if long {
+        older.effects = Some(vec![ping_pong(2.0)]);
+        newer.effects = Some(vec![ping_pong(124.0)]);
     }
     let (mut before, mut after) = (
         vec![blend(62.0, 31.0, older)],

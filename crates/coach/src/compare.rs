@@ -7,7 +7,7 @@
 //! less of two basslines at once. What is a matter of taste, such as how long
 //! a blend is, is only ever different.
 
-use crate::measure::{DOUBT, FLAM, REACH, SLACK};
+use crate::measure::{Effect, DOUBT, FLAM, LEFT, REACH, SLACK};
 use crate::notes::{BRIEF, DROP, MELODIES, STEP, STRETCH};
 use crate::Blend;
 
@@ -16,6 +16,9 @@ use crate::Blend;
 const GAP: f64 = 0.005;
 /// The same for how far a track is from its own tempo.
 const OWN: f64 = 0.01;
+/// Two takes can seem this many bars apart in how long an effect was left on
+/// and be the same.
+const BARS: f64 = 1.0;
 /// The most changes named in a summary.
 const NAMED: usize = 3;
 
@@ -27,6 +30,7 @@ pub enum Measure {
     Start,
     Dip,
     Level,
+    Effects,
     Tempos,
     Keys,
     Length,
@@ -40,6 +44,7 @@ impl Measure {
             Measure::Start => "Start",
             Measure::Dip => "Volume dip",
             Measure::Level => "New track's level",
+            Measure::Effects => "Effects",
             Measure::Tempos => "Tempos",
             Measure::Keys => "Keys",
             Measure::Length => "Length",
@@ -83,7 +88,8 @@ pub struct Retake {
     pub at: [f64; 2],
     /// Such as "Beats closer, basslines overlap longer".
     pub summary: String,
-    /// Every measure, those that changed first.
+    /// Every measure, those that changed first. Effects are only among them
+    /// if one was left on.
     pub rows: Vec<Row>,
 }
 
@@ -113,18 +119,23 @@ pub fn compare(older: &[Blend], newer: &[Blend]) -> Comparison {
 }
 
 fn retake(takes: [&Blend; 2]) -> Retake {
-    let judged = [
+    let mut judged = vec![
         judge(takes, Measure::Beats, beats),
         judge(takes, Measure::Basslines, basslines),
         judge(takes, Measure::Start, start),
         judge(takes, Measure::Dip, dip),
         judge(takes, Measure::Level, level),
+        judge(takes, Measure::Effects, effects),
         judge(takes, Measure::Tempos, tempos),
         judge(takes, Measure::Keys, keys),
         judge(takes, Measure::Length, length),
     ];
+    // Most blends leave nothing on, and then there is nothing to say.
+    if !takes.iter().any(|b| kept(b).any(Effect::left_on)) {
+        judged.retain(|(row, _)| row.measure != Measure::Effects);
+    }
     let summary = summary(&judged);
-    let mut rows = judged.map(|(row, _)| row);
+    let mut rows: Vec<Row> = judged.into_iter().map(|(row, _)| row).collect();
     rows.sort_by_key(|row| match row.change {
         Change::Better | Change::Worse => 0,
         Change::Different => 1,
@@ -136,7 +147,7 @@ fn retake(takes: [&Blend; 2]) -> Retake {
         to: takes[1].to.clone(),
         at: takes.map(|b| b.start),
         summary,
-        rows: rows.into(),
+        rows,
     }
 }
 
@@ -326,6 +337,43 @@ fn level(blend: &Blend) -> Option<Did> {
     })
 }
 
+/// The effects still on the new track as the blend ended.
+fn kept(blend: &Blend) -> impl Iterator<Item = &Effect> {
+    let all = blend.facts.effects.iter().flatten();
+    all.filter(|e| e.after > 0.0)
+}
+
+fn effects(blend: &Blend) -> Option<Did> {
+    blend.facts.effects.as_ref()?;
+    let longest = kept(blend).max_by(|a, b| a.alone.total_cmp(&b.alone));
+    let words = match longest {
+        Some(e) if e.left_on() => {
+            format!("{} on for {} after the blend", e.title(), count(e.after))
+        }
+        Some(e) => format!("{} off {} after the blend", e.title(), count(e.after)),
+        None => "None left on".into(),
+    };
+    Some(Did {
+        at: blend.end,
+        words,
+        values: vec![Value {
+            is: longest.map_or(0.0, |e| e.alone),
+            sure: BARS,
+            heard: LEFT,
+            less: "effects switched off sooner",
+            more: "effects left on longer",
+        }],
+    })
+}
+
+/// Bars in words, to the nearest one but never none.
+fn count(bars: f64) -> String {
+    match bars.round().max(1.0) as u32 {
+        1 => "1 bar".into(),
+        n => format!("{n} bars"),
+    }
+}
+
 fn tempos(blend: &Blend) -> Option<Did> {
     let tempo = blend.facts.tempo.as_ref()?;
     let [a, b] = tempo.bpm;
@@ -461,6 +509,7 @@ mod tests {
                     fit: true,
                     ..Keys::default()
                 }),
+                effects: Some(Vec::new()),
             },
             notes: Vec::new(),
         }
@@ -597,6 +646,51 @@ mod tests {
         let found = compare(&[blend()], &[nothing]);
         let summary = &found.blends[0].summary;
         assert_eq!(summary, "Too little could be measured to compare them");
+    }
+
+    #[test]
+    fn effects_are_only_compared_if_one_was_left_on() {
+        let echo = |after| {
+            with(|f| {
+                f.effects = Some(vec![Effect {
+                    name: "echo",
+                    on_new: true,
+                    after,
+                    alone: after,
+                    ..Effect::default()
+                }]);
+            })
+        };
+        let row = |a: &Blend, b: &Blend| {
+            let found = compare(std::slice::from_ref(a), std::slice::from_ref(b));
+            let mut rows = found.blends[0].rows.iter();
+            rows.find(|r| r.measure == Measure::Effects).cloned()
+        };
+        assert_eq!(row(&blend(), &blend()), None);
+        assert_eq!(row(&blend(), &echo(6.0)), None);
+        let unsure = with(|f| f.effects = None);
+        assert_eq!(row(&unsure, &unsure), None);
+
+        let better = row(&echo(12.0), &echo(2.0)).unwrap();
+        assert_eq!(
+            better.did,
+            [
+                "Echo on for 12 bars after the blend",
+                "Echo off 2 bars after the blend"
+            ]
+        );
+        assert_eq!((better.change, better.at), (Change::Better, [40.0; 2]));
+        let worse = row(&blend(), &echo(12.0)).unwrap();
+        assert_eq!(
+            (worse.change, &*worse.did[0]),
+            (Change::Worse, "None left on")
+        );
+        assert_eq!(row(&echo(12.0), &echo(12.9)).unwrap().change, Change::Same);
+        let open = row(&unsure, &echo(12.0)).unwrap();
+        assert_eq!(
+            (open.change, &*open.did[0]),
+            (Change::Unknown, "Not measured")
+        );
     }
 
     #[test]

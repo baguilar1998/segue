@@ -6,7 +6,7 @@ use std::sync::atomic::AtomicBool;
 use opendj_engine::analysis::WaveformMaker;
 use opendj_engine::track::{Marker, MarkerKind, WAVEFORM_RATE};
 use opendj_engine::{Audio, Source, Track};
-use segue_coach::{compare, listen, About, Blend, Change, Comparison, Measure};
+use segue_coach::{compare, listen, About, Blend, Change, Comparison, Effect, Measure};
 use segue_library::{measured_sections, Section};
 use segue_mixlog::{write_line, Control::*, Mix};
 use segue_player::demo::Script;
@@ -597,6 +597,212 @@ fn decks_are_heard_where_they_say_they_are() {
             "{key_lock} {tempo}: {this} {plain}"
         );
     }
+}
+
+/// When the blend below is over: the old track's fader is down. In seconds of
+/// the script.
+const OVER: f64 = AT + 40.1;
+
+/// A clean blend with half a minute of the second track after it, and an echo
+/// on that track ready to be switched on.
+fn with_effects(to: f64, more: impl Fn(&mut Script)) -> Blend {
+    let c = pair();
+    let mut s = first(&c.ids);
+    s.effect(0.03, "echo");
+    s.shared(0.03, FxDeck, 2.0);
+    s.shared(0.03, FxBeats, 0.5);
+    s.shared(0.03, FxDepth, 0.6);
+    s.deck(AT + 24.0, 2, Play, 1.0);
+    fades(&mut s, AT + 24.1);
+    more(&mut s);
+    only(hear(&c, s, to))
+}
+
+/// The only effect that was heard.
+fn effect(blend: &Blend) -> &Effect {
+    let all = blend.facts.effects.as_ref().expect("measured");
+    assert_eq!(all.len(), 1, "{all:?}");
+    &all[0]
+}
+
+#[test]
+fn an_echo_that_stays_on_gets_a_note() {
+    let left = with_effects(66.0, |s| s.shared(36.0, FxOn, 1.0));
+    assert_eq!(about(&left), [About::Effects], "{left:#?}");
+    let note = &left.notes[0];
+    assert_eq!(
+        note.what,
+        "Echo stayed on the new track for 13 bars after the blend"
+    );
+    // As the old track goes, which is where to switch it off.
+    assert_eq!(note.at, left.end);
+    assert!((note.at - (OVER - 0.5)).abs() < 1.0, "{note:?}");
+    let echo = effect(&left);
+    assert!(echo.on_new && (echo.during - 3.7).abs() < 0.6, "{echo:?}");
+
+    // The same, but off again two bars later.
+    let off = with_effects(66.0, |s| {
+        s.shared(36.0, FxOn, 1.0);
+        s.shared(OVER + 4.0, FxOn, 0.0);
+    });
+    assert_eq!(off.notes, [], "{off:#?}");
+    assert!((effect(&off).after - 2.0).abs() < 0.5, "{off:#?}");
+}
+
+#[test]
+fn an_echo_used_on_purpose_gets_no_note() {
+    // Off before the end.
+    let during = with_effects(66.0, |s| {
+        s.shared(30.0, FxOn, 1.0);
+        s.shared(36.0, FxOn, 0.0);
+    });
+    assert_eq!(during.notes, [], "{during:#?}");
+    let echo = effect(&during);
+    assert!((echo.during - 6.0).abs() < 0.2, "{echo:?}");
+    assert_eq!(echo.after, 0.0);
+    // Held for a phrase, and off as the next one begins.
+    let phrase = with_effects(66.0, |s| {
+        s.shared(36.0, FxOn, 1.0);
+        s.shared(OVER + 15.9, FxOn, 0.0);
+    });
+    assert_eq!(phrase.notes, [], "{phrase:#?}");
+    assert!(effect(&phrase).after > 7.0, "{phrase:#?}");
+    // Used again later, on purpose.
+    let again = with_effects(66.0, |s| s.shared(OVER + 2.0, FxOn, 1.0));
+    assert_eq!(again.notes, []);
+    assert_eq!(again.facts.effects, Some(Vec::new()));
+}
+
+#[test]
+fn a_filter_that_stays_turned_gets_a_note() {
+    let turned = |to: f64| with_effects(66.0, move |s| s.deck(26.0, 2, Filter, to));
+    for (to, missing) in [(0.7, "bass away"), (0.3, "highs away")] {
+        let blend = turned(to);
+        assert_eq!(
+            told(&blend),
+            ["The new track stayed filtered for 13 bars after the blend"]
+        );
+        assert_eq!(blend.notes[0].at, blend.end);
+        assert!(blend.notes[0].help.why.contains(missing), "{blend:#?}");
+    }
+}
+
+#[test]
+fn a_centred_filter_gets_no_note() {
+    for to in [0.5, 0.45, 0.55] {
+        let blend = with_effects(66.0, |s| s.deck(26.0, 2, Filter, to));
+        assert_eq!(blend.notes, [], "{to}");
+        assert_eq!(blend.facts.effects, Some(Vec::new()), "{to}");
+    }
+}
+
+#[test]
+fn a_filter_with_a_hand_on_it_gets_no_note() {
+    // Opened slowly over twelve bars: a hand was on it all the time.
+    let opened = with_effects(66.0, |s| {
+        s.deck(26.0, 2, Filter, 0.9);
+        s.sweep(Some(2), Filter, (OVER, OVER + 24.0), (0.9, 0.62));
+        s.deck(OVER + 24.1, 2, Filter, 0.5);
+    });
+    assert_eq!(opened.notes, [], "{opened:#?}");
+    assert!(effect(&opened).after > 10.0, "{opened:#?}");
+}
+
+#[test]
+fn effects_nobody_hears_are_left_out() {
+    type Set = fn(&mut Script);
+    let quiet: [(&str, Set); 3] = [
+        ("no depth", |s| s.shared(0.04, FxDepth, 0.0)),
+        ("the deck that went", |s| s.shared(OVER - 1.0, FxDeck, 1.0)),
+        ("no effect", |s| s.shared(36.1, FxOn, 0.0)),
+    ];
+    for (what, set) in quiet {
+        let blend = with_effects(66.0, |s| {
+            s.shared(36.0, FxOn, 1.0);
+            set(s);
+        });
+        assert_eq!(blend.notes, [], "{what}: {blend:#?}");
+        let all = blend.facts.effects.as_ref().expect(what);
+        assert!(all.iter().all(|e| e.after < 0.5), "{what}: {all:?}");
+    }
+    // On the old track until the end, and still switched on after it.
+    let old = with_effects(66.0, |s| {
+        s.shared(0.04, FxDeck, 1.0);
+        s.shared(30.0, FxOn, 1.0);
+        s.deck(30.0, 1, Filter, 0.8);
+    });
+    assert_eq!(old.notes, [], "{old:#?}");
+    let all = old.facts.effects.unwrap();
+    let names: Vec<_> = all.iter().map(|e| (e.name, e.on_new, e.after)).collect();
+    assert_eq!(names, [("echo", false, 0.0), ("filter", false, 0.0)]);
+}
+
+#[test]
+fn effects_are_told_from_what_they_do_to_the_sound() {
+    // A roll doesn't follow the depth knob.
+    let roll = with_effects(66.0, |s| {
+        s.effect(0.04, "roll");
+        s.shared(0.04, FxDepth, 0.0);
+        s.shared(36.0, FxOn, 1.0);
+    });
+    assert_eq!(about(&roll), [About::Effects], "{roll:#?}");
+    // A chopped track is quieter, and its trim has nothing to do with that.
+    let trans = with_effects(66.0, |s| {
+        s.effect(0.04, "trans");
+        s.shared(0.04, FxDepth, 1.0);
+        s.shared(36.0, FxOn, 1.0);
+    });
+    assert_eq!(about(&trans), [About::Effects], "{trans:#?}");
+}
+
+#[test]
+fn too_little_music_after_a_blend_says_nothing_about_effects() {
+    // Four bars, and an echo that is still on.
+    let short = with_effects(OVER + 8.0, |s| s.shared(36.0, FxOn, 1.0));
+    assert_eq!(short.notes, [], "{short:#?}");
+    assert_eq!(short.facts.effects, None);
+    assert!(short.facts.checked().contains(&("effects", false)));
+}
+
+#[test]
+fn an_effect_in_doubt_does_not_hide_a_sure_one() {
+    // A filter that was touched late leaves too little to tell.
+    let late = |echo: f64| {
+        with_effects(66.0, move |s| {
+            s.shared(36.0, FxOn, echo);
+            s.deck(36.0, 2, Filter, 0.8);
+            s.deck(OVER + 12.0, 2, Filter, 0.7);
+        })
+    };
+    assert_eq!(late(0.0).facts.effects, None);
+    let echo = late(1.0);
+    assert_eq!(about(&echo), [About::Effects], "{echo:#?}");
+    assert!(told(&echo)[0].starts_with("Echo stayed on"), "{echo:#?}");
+}
+
+#[test]
+fn without_effects_there_is_nothing_to_wait_for() {
+    let none = with_effects(OVER + 1.0, |_| {});
+    assert_eq!(none.facts.effects, Some(Vec::new()));
+}
+
+#[test]
+fn an_echo_switched_off_sooner_is_better() {
+    let take = |off: f64| {
+        let blend = with_effects(66.0, |s| {
+            s.shared(36.0, FxOn, 1.0);
+            s.shared(off, FxOn, 0.0);
+        });
+        vec![blend]
+    };
+    let found = compare(&take(OVER + 22.0), &take(OVER + 4.0));
+    // How loud the track is by itself can't be told with an echo on it.
+    let level = (Measure::Level, Change::Unknown);
+    let better = (Measure::Effects, Change::Better);
+    assert_eq!(changes(&found), [better, level]);
+    assert_eq!(found.blends[0].summary, "Effects switched off sooner");
+    let row = &found.blends[0].rows[0];
+    assert_eq!(row.did[1], "Echo off 2 bars after the blend");
 }
 
 /// How each measure changed in the only blend two takes share.

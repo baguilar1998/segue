@@ -85,7 +85,7 @@ The app isn't notarised, which means Apple hasn't checked it. A copy you built y
 - [ ] Save, replay and take over (built, still to try: a real recording on the DDJ-FLX4)
 - [ ] Phrase map (shows sections, what plays in them and what to do next, and lets you correct a label, still to add: dragging a section's edges)
 - [ ] Set builder (joins two saved mixes on a shared track, and saves any mix as an audio file, still to add: phrase jumps and finding a whole set)
-- [ ] Measured coach (notes on beats, basslines, phrases, volume, tempo and keys, with why each matters and what to do, and what changed between two takes of a blend, still to add: effects left on)
+- [ ] Measured coach (notes on beats, basslines, phrases, volume, tempo, keys and effects left on, with why each matters and what to do, and what changed between two takes of a blend, still to add: EQ left on and clipping)
 - [ ] Local AI explanations and video import
 
 ## Contributing

@@ -449,6 +449,8 @@ fn a_recorded_mix_gets_notes_on_the_screen() {
     let notes = screen.notes();
     assert_eq!(notes.len(), 3, "{notes:?}");
     assert!(notes[0].contains("Alpha into Bravo"), "{notes:?}");
+    // No effect was on, and that was looked at.
+    assert!(!notes[0].contains("effects not measured"), "{notes:?}");
     let has = |words: &str| notes.iter().any(|n| n.contains(words));
     assert!(has("Both basslines played together for 8 s"), "{notes:?}");
     // With why it matters and what to do.
