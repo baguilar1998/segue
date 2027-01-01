@@ -38,6 +38,18 @@ const UNHEARD: f64 = 8.0;
 const AROUND: f64 = 8.0;
 /// Shorter dips than this are gaps between hits. In seconds.
 const DIP: f64 = 1.5;
+/// With the depth knob no further up than this, most beat effects are 17 dB
+/// or more below the music.
+const SHALLOW: f64 = 0.1;
+/// These don't follow the depth knob: they are as strong at 0.
+const ALWAYS_DEEP: [&str; 2] = ["roll", "brake"];
+/// Turning a knob by this much takes a hand. Less can be the knob's own noise.
+const TOUCHED: f64 = 0.02;
+/// An effect that nobody touched for more bars than this, with the old track
+/// gone, was left on. DJs hold an effect until the next phrase and let go
+/// there, at most 8 bars on. This is that, and as much again as anything may
+/// be off a phrase. By then the change it was held for has come and gone.
+pub(crate) const LEFT: f64 = (PHRASE + SLACK) / 4.0;
 
 /// What was measured in a blend. `None` is what couldn't be.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -48,6 +60,10 @@ pub struct Facts {
     pub volume: Option<Volume>,
     pub tempo: Option<Tempo>,
     pub keys: Option<Keys>,
+    /// Every effect that could be heard, the old track's first. Not known if
+    /// none was surely left on, but one was still on the new track with too
+    /// little left to tell.
+    pub effects: Option<Vec<Effect>>,
 }
 
 /// How far apart the beats were. Above 0 the new track was early. All in
@@ -153,6 +169,30 @@ pub struct Keys {
     pub at: f64,
 }
 
+/// A beat effect or the filter, while it could be heard on one of the tracks.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Effect {
+    /// As the log names it, such as "echo", or "filter".
+    pub name: &'static str,
+    /// It was on the track that came in, not the one that was left.
+    pub on_new: bool,
+    /// How long it was heard during the blend, in seconds.
+    pub during: f64,
+    /// How long it stayed on once only the new track was left, in bars.
+    pub after: f64,
+    /// The longest of that without a hand on it, in bars.
+    pub alone: f64,
+    /// Where its knob was in the end, from 0 to 1: the filter, or the depth.
+    pub knob: f64,
+}
+
+impl Effect {
+    /// It was more likely forgotten than meant.
+    pub fn left_on(&self) -> bool {
+        self.alone > LEFT
+    }
+}
+
 /// A blend with its old track first and its new one second.
 struct Pair<'a> {
     points: &'a [Point],
@@ -175,6 +215,7 @@ pub(crate) fn measure(trace: &Trace, part: &Part) -> Facts {
         start: times.and_then(|t| pair.start(t)),
         volume: volume(trace, part, &pair),
         keys: pair.keys(),
+        effects: effects(trace, part, &pair, tempo.as_ref().map(|t| t.bpm[1])),
         tempo,
     }
 }
@@ -466,6 +507,7 @@ fn volume(trace: &Trace, part: &Part, pair: &Pair) -> Option<Volume> {
             let d = &p.decks[pair.decks[n]];
             let knobs = [d.high, d.mid, d.low, d.filter];
             knobs.iter().all(|k| (k - 0.5).abs() < CENTRE)
+                && beat_effect(p, pair.decks[n]).is_none()
         })
     };
     let alike = match (&before, &after) {
@@ -482,6 +524,73 @@ fn volume(trace: &Trace, part: &Part, pair: &Pair) -> Option<Volume> {
         faders: usual - lowest.2,
         alike,
     })
+}
+
+/// The beat effect that changes how a deck sounds, and where its knobs are:
+/// the depth, and the beats as a power of 2.
+fn beat_effect(p: &Point, deck: usize) -> Option<(&'static str, [f64; 2])> {
+    let m = &p.mixer;
+    let here = m.fx_deck == 0 || usize::from(m.fx_deck) == deck + 1;
+    let deep = m.fx_depth > SHALLOW || ALWAYS_DEEP.contains(&m.fx_type);
+    let heard = m.fx_on && !m.fx_type.is_empty() && here && deep && p.gain[deck] > 0.0;
+    heard.then(|| (m.fx_type, [m.fx_depth, m.fx_beats.log2()]))
+}
+
+/// The same for the filter, which only has the one knob.
+fn filter(p: &Point, deck: usize) -> Option<(&'static str, [f64; 2])> {
+    let knob = p.decks[deck].filter;
+    let heard = (knob - 0.5).abs() > CENTRE && p.gain[deck] > 0.0;
+    heard.then_some(("filter", [knob, 0.0]))
+}
+
+fn effects(trace: &Trace, part: &Part, pair: &Pair, bpm: Option<f64>) -> Option<Vec<Effect>> {
+    let end = &trace.points[part.to];
+    let new = part.new;
+    // The new track on its own, until another joins it or it goes too.
+    let after = trace.points[part.to + 1..].iter().take_while(|p| {
+        p.on[new] == Some(part.on[new]) && p.gain[new] > 0.0 && p.gain[1 - new] == 0.0
+    });
+    let after: Vec<&Point> = after.collect();
+    let mut found: Vec<Effect> = Vec::new();
+    let mut unsure = false;
+    for (n, deck) in pair.decks.into_iter().enumerate() {
+        for read in [beat_effect, filter] {
+            let heard = pair.points.iter().filter_map(|p| Some(read(p, deck)?.0));
+            for name in heard.collect::<BTreeSet<_>>() {
+                let on = |p: &Point| read(p, deck).filter(|e| e.0 == name).map(|e| e.1);
+                let during = spans(pair.points.iter().map(|p| (p.at, on(p).is_some())), 0.0);
+                let mut effect = Effect {
+                    name,
+                    on_new: n == 1,
+                    during: during.iter().map(|(a, b)| b - a).sum(),
+                    ..Effect::default()
+                };
+                if let Some(knobs) = on(end).filter(|_| effect.on_new) {
+                    effect.knob = knobs[0];
+                    // Without a tempo there are no bars to count.
+                    let bars = |seconds: f64| Some(seconds * bpm? / 240.0);
+                    let (mut held, mut since) = (knobs, end.at);
+                    let mut still_on = true;
+                    for p in &after {
+                        let Some(knobs) = on(p) else {
+                            still_on = false;
+                            break;
+                        };
+                        if knobs.iter().zip(held).any(|(k, h)| (k - h).abs() > TOUCHED) {
+                            (held, since) = (knobs, p.at);
+                        }
+                        effect.knob = knobs[0];
+                        effect.after = bars(p.at - end.at)?;
+                        effect.alone = effect.alone.max(bars(p.at - since)?);
+                    }
+                    unsure |= still_on && !effect.left_on();
+                }
+                found.push(effect);
+            }
+        }
+    }
+    // One that was surely left on counts, whatever became of the others.
+    (!unsure || found.iter().any(Effect::left_on)).then_some(found)
 }
 
 fn mean(values: impl Iterator<Item = f64>) -> f64 {

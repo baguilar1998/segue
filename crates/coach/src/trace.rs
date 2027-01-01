@@ -8,7 +8,7 @@ use opendj_engine::loudness::LiveLoudness;
 use opendj_engine::Track;
 use segue_library::Section;
 use segue_mixlog::Mix;
-use segue_player::{DeckView, Moment, OnDeck, Tracks, Walk, STEP};
+use segue_player::{DeckView, MixerView, Moment, OnDeck, Tracks, Walk, STEP};
 
 /// Engine steps between the points kept: about a tenth of a second.
 const APART: u64 = 64;
@@ -23,6 +23,7 @@ pub(crate) struct Point {
     /// In seconds from the start of the mix.
     pub at: f64,
     pub decks: [DeckView; 2],
+    pub mixer: MixerView,
     /// How loud the faders let each deck be, from 0 to 1.
     pub gain: [f64; 2],
     /// What is on each deck, as a place in [`Trace::songs`].
@@ -119,6 +120,7 @@ pub(crate) fn trace(
                 since,
                 power: meter.momentary().map_or(0.0, |l| 10f64.powf(l / 10.0)),
                 decks: decks.clone(),
+                mixer,
             });
         }
         last = Some(decks);

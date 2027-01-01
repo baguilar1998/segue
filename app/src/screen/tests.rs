@@ -483,7 +483,7 @@ fn notes_replay_the_mix_from_just_before() {
             line(
                 "0:02",
                 "Night Bus into Glass Floor",
-                "88 s long, beats, start and volume not measured"
+                "88 s long, beats, start, volume and effects not measured"
             ),
             line(
                 "1:15",
@@ -493,7 +493,7 @@ fn notes_replay_the_mix_from_just_before() {
             line(
                 "0:02",
                 "Night Bus into Glass Floor",
-                "88 s long, beats, start and volume not measured"
+                "88 s long, beats, start, volume and effects not measured"
             ),
             line("0:02", "Nothing stood out in the basslines", ""),
         ]
